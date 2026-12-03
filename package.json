@@ -10,7 +10,9 @@
     "skills/ai-wrapped/SKILL.md",
     "skills/ai-wrapped/assets/",
     "skills/ai-wrapped/references/",
-    "skills/ai-wrapped/scripts/"
+    "skills/ai-wrapped/scripts/",
+    "!**/__pycache__/**",
+    "!**/*.pyc"
   ],
   "engines": {
     "node": ">=18"
