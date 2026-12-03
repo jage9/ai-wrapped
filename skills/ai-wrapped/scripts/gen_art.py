@@ -7,11 +7,12 @@ Stdlib only. Every picture key ends with a file or an honest reason; nothing fal
         The ladder, best first, and the one next action:
         1 your own image tool (inside Codex: image_gen.imagegen; elsewhere any image tool or MCP in your list)
         2 the Codex CLI from this script (outside Codex only, after a real one-picture probe, up to 90 s)
-        3 Gemini CLI with the nanobanana extension
-        4 offer to set up Codex (the user says yes, the agent installs it, the user signs in)
-        5 a stock photo + the house gradient map (only when answers.stock is true)
-        6 a simple SVG the agent draws itself
-        7 bundled pictures, with a reason recorded per key
+        3 the Antigravity CLI (agy -p, its built-in generate_image tool)
+        4 Gemini CLI with the nanobanana extension
+        5 offer to set up Codex (the user says yes, the agent installs it, the user signs in)
+        6 a stock photo + the house gradient map (only when answers.stock is true)
+        7 a simple SVG the agent draws itself
+        8 bundled pictures, with a reason recorded per key
 
     gen_art.py jobs.json --prompts [--work WORK]
         jobs.json: [{"key": "proj-1", "from": 3, "brief": "a pair of dice tumbling"}]
@@ -21,7 +22,7 @@ Stdlib only. Every picture key ends with a file or an honest reason; nothing fal
         --file copies PATH to WORK/art/KEY.png (PNG, JPEG, WebP, GIF) or KEY.svg (a safe SVG: no scripts, no links
         out, no text). --latest takes the newest PNG under $CODEX_HOME/generated_images (default ~/.codex), made in
         the last 30 minutes. --reason records a bundled picture and why. M: host-tool, codex-cli, gemini-cli, stock,
-        drawn or library.
+        antigravity-cli, drawn or library.
 
     gen_art.py --work WORK --stylize KEY --file PHOTO --palette NAME --source URL --license L [--author A]
                --query "WORDS" [--from N]
@@ -86,7 +87,7 @@ SUFFIX = " Reply only with the saved filename."
 
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-METHODS = ("host-tool", "codex-cli", "gemini-cli", "stock", "drawn", "library")
+METHODS = ("host-tool", "codex-cli", "antigravity-cli", "gemini-cli", "stock", "drawn", "library")
 LATEST_MAX_AGE = 30 * 60      # --latest: only a picture made in the last 30 minutes
 PROBE_TIMEOUT = 90            # --check: the one-image Codex CLI test
 PROBE_KEEP = 12 * 3600        # a passed probe is trusted this long (each probe spends image quota)
@@ -573,9 +574,9 @@ HOST_NOTES = {
 }
 SETUP_QUESTION = ("Do you have ChatGPT Plus or higher? I can set up Codex to draw your pictures: install it with "
                   "`npm i -g @openai/codex`, then you sign in with `codex login`.")
-RUNG_NAMES = {1: "your own image tool", 2: "Codex CLI from gen_art.py", 3: "Gemini CLI + nanobanana",
-              4: "offer to set up Codex", 5: "stock photo + gradient map", 6: "draw it yourself (SVG)",
-              7: "bundled pictures"}
+RUNG_NAMES = {1: "your own image tool", 2: "Codex CLI from gen_art.py", 3: "Antigravity CLI (agy)",
+              4: "Gemini CLI + nanobanana", 5: "offer to set up Codex", 6: "stock photo + gradient map",
+              7: "draw it yourself (SVG)", 8: "bundled pictures"}
 NO = (False, "no", "declined", "skip")
 
 
@@ -613,7 +614,14 @@ def ladder(work: Path, probe=True) -> dict:
             cx["probe"] = ok
             rung("codex-cli", "yes" if ok else "no", note)
 
-    # 3: Gemini CLI + nanobanana
+    # 3: the Antigravity CLI: its agent has a built-in generate_image tool (seen working: agy -p, ~40 s a picture)
+    agy = bool(shutil.which("agy"))
+    if agy:
+        rung("antigravity-cli", "maybe", "agy is installed: its agent draws with generate_image when the user is signed in; try one key first")
+    else:
+        rung("antigravity-cli", "no", "Antigravity CLI (agy) not installed")
+
+    # 4: Gemini CLI + nanobanana
     g = gemini_state()
     if g["gemini"] and g["nanobanana"]:
         rung("gemini-cli", "maybe", "installed, not tested here (it needs its own Gemini API key)")
@@ -647,7 +655,7 @@ def ladder(work: Path, probe=True) -> dict:
     if host == "codex":
         use = "host-tool"
     else:
-        use = next(m for m, ok in (("codex-cli", ("yes",)), ("gemini-cli", ("maybe",)), ("setup", ("ask", "do")),
+        use = next(m for m, ok in (("codex-cli", ("yes",)), ("antigravity-cli", ("maybe",)), ("gemini-cli", ("maybe",)), ("setup", ("ask", "do")),
                                    ("stock", ("yes",)), ("drawn", ("yes",))) if st[m] in ok)
     return {"host": host, "first": "host-tool" if host == "codex" else "host-tool-if-listed", "use": use,
             "rungs": rungs, "image_gen_ready": st["codex-cli"] == "yes", "setup_question": SETUP_QUESTION if st["setup"] == "ask" else None,
@@ -679,6 +687,12 @@ def steps(r: dict) -> list:
            f"No image tool? USE rung {n} ({RUNG_NAMES[n]}):"]
     if use == "codex-cli":
         out += [f"  {py} {jobs} --work {W}   (makes and records each one; read every FAILED line)"]
+    elif use == "antigravity-cli":
+        out += [f"  mkdir -p {W}/art/incoming, then for each job, one at a time (about 40 s each):",
+                f"  cd {W}/art/incoming && agy -p \"Use your image generation tool to make one square picture: PROMPT "
+                f"Save it as {W}/art/incoming/KEY.png and print its path.\" --print-timeout 300s",
+                f"  {rec} --file {W}/art/incoming/KEY.png --method antigravity-cli --from N",
+                "  If agy fails (not signed in, no quota), stop using it and run --check again: it moves down the ladder."]
     elif use == "gemini-cli":
         out += ["  Gemini CLI with nanobanana, if it works (not tested here): for each prompt,",
                 "  gemini --yolo -p '/generate \"PROMPT\"', find the new PNG it saved (often ./nanobanana-output/), then",

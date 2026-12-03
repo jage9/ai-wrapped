@@ -32,7 +32,7 @@ Every required key ends with a file or a reason in `WORK/art/manifest.json`:
  "topic-2": {"method": "library", "file": null, "reason": "image cap hit, stock search off", "from": null}}
 ```
 
-- `method`: `host-tool`, `codex-cli`, `gemini-cli`, `stock`, `drawn` or `library`.
+- `method`: `host-tool`, `codex-cli`, `antigravity-cli`, `gemini-cli`, `stock`, `drawn` or `library`.
 - Only `gen_art.py` writes it (`--record`, `--stylize`, or a Codex CLI run). Never edit it by hand.
 - `build.py` reads it, so `profile.json → art` needs nothing. Add a key there only to override a picture.
 - `check.py` fails when a required key has neither a file nor a reason. The receipt shows the user "custom pictures
@@ -44,7 +44,7 @@ Every required key ends with a file or a reason in `WORK/art/manifest.json`:
 python3 SKILL/scripts/gen_art.py --work WORK --check          # add --json for machines, --no-probe to skip the test
 ```
 
-It prints seven rungs with a status each, then the one next action. Take the first rung that works. When a key fails,
+It prints eight rungs with a status each, then the one next action. Take the first rung that works. When a key fails,
 try it on the next rung down; the library is last.
 
 ### 1. Your own image tool (best)
@@ -57,6 +57,7 @@ try it on the next rung down; the library is last.
   session's folder, and refuses a picture already recorded for another key. So make one, record one.
 - **Claude Code, Cursor, OpenCode:** any image tool or image MCP in your tool list (names or descriptions like
   `generate_image`, image, gpt-image, imagen, nano-banana, flux, fal, replicate, seedream).
+- **Antigravity:** its built-in `generate_image` tool (often through its image-generator subagent).
 - **Gemini CLI:** the nanobanana extension's image tool, if it is in your tool list.
 - Outside Codex, save the file and record it: `--record KEY --file PATH --method host-tool --from N`.
 
@@ -78,7 +79,13 @@ python3 SKILL/scripts/gen_art.py WORK/art/jobs.json --work WORK     # --timeout 
 
 ### 3. Another CLI that draws
 
-Gemini CLI with the nanobanana extension (`gemini` on the PATH and a `~/.gemini/extensions/*nanobanana*` folder).
+**Antigravity CLI** (`agy` on the PATH; tested: about 40 s a picture, 1024×1024). Its agent has a built-in
+`generate_image` tool, so any agent can ask it for a picture. For each job, from `WORK/art/incoming/`:
+`agy -p "Use your image generation tool to make one square picture: PROMPT Save it as WORK/art/incoming/KEY.png and print its path." --print-timeout 300s`,
+then `--record KEY --file WORK/art/incoming/KEY.png --method antigravity-cli --from N`. It uses the user's own
+Antigravity sign-in and quota; if it fails, go down the ladder.
+
+**Gemini CLI with the nanobanana extension** (`gemini` on the PATH and a `~/.gemini/extensions/*nanobanana*` folder).
 `--check` can't test it offline, so treat it as "if it works": for each prompt,
 `gemini --yolo -p '/generate "PROMPT"'`, find the new PNG it saved (often `./nanobanana-output/`), then
 `--record KEY --file PATH --method gemini-cli --from N`. It needs its own Gemini API key.

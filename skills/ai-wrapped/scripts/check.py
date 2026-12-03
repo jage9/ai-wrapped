@@ -46,7 +46,7 @@ SKILL = Path(__file__).resolve().parent.parent
 
 PRIMITIVES = {'big_number', 'ranked_list', 'curve', 'dot_grid', 'object', 'chips'}
 FIXED = ('cover', 'whew', 'summary')
-ART_METHODS = {'host-tool', 'codex-cli', 'gemini-cli', 'stock', 'drawn', 'library'}
+ART_METHODS = {'host-tool', 'codex-cli', 'antigravity-cli', 'gemini-cli', 'stock', 'drawn', 'library'}
 WHY_NOT = ("user said don't ask", 'automated test')
 MAX_CARDS, LONG_PICK = 25, 20
 SLOTS = {'kicker', 'headline', 'sub', 'note', 'art', 'switch_note', 'body', 'title', 'line', 'variant', 'drop', 'keep'}

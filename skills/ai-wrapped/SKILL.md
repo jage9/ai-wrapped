@@ -225,7 +225,7 @@ Write codenames first (they unblock art), then the archetype, then the copy. Run
 Every art key, catalog card or wildcard, gets a picture made for this person, each brief built on an insight: the
 persona, `whew`, each top project from its codename and hint, each moonlighting theme, each wildcard. Take the first
 rung that works: the host's own image tool (Codex's built-in one inside Codex), the Codex CLI via `gen_art.py`,
-another CLI that can draw, setting up Codex for a ChatGPT Plus user (install only after a yes; they sign in), free
+another CLI that can draw (the Antigravity CLI `agy`, Gemini with nanobanana), setting up Codex for a ChatGPT Plus user (install only after a yes; they sign in), free
 stock photos (only with a yes at kickoff; generic search words, CC0, public domain or CC BY with credit) recoloured by
 `gen_art.py --stylize`, an SVG you draw in the house style, and last the bundled library with a recorded reason. Never
 silent: every key gets a file or a reason in `WORK/art/manifest.json`, and the receipt shows the count.
