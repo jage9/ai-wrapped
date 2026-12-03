@@ -114,7 +114,7 @@ def playwright_resolves():
     if not node:
         return None
     today = datetime.date.today()
-    bases = [str(HOME / '.ai-wrapped' / str(today.year - (today.month == 1))), str(HERE.parent), str(HERE)] + [p for p in os.environ.get('NODE_PATH', '').split(os.pathsep) if p]
+    bases = [str(HOME / '.ai-wrapped' / str(today.year - (today.month == 1))), str(HERE.parent), str(HERE), str(HOME / '.ai-wrapped' / 'skill')] + [p for p in os.environ.get('NODE_PATH', '').split(os.pathsep) if p]
     if shutil.which('npm'):
         rc, out = run([shutil.which('npm'), 'root', '-g'], timeout=20)
         if rc == 0 and out:
@@ -129,8 +129,8 @@ def playwright_resolves():
 def deps():
     d = dict(python=platform.python_version(), zstd=can_read_zst(), node=bool(shutil.which('node')), ffmpeg=bool(shutil.which('ffmpeg')),
              git=bool(shutil.which('git')), gh=bool(shutil.which('gh')), codex=bool(shutil.which('codex')))
-    d['chrome'] = any(p.exists() for p in [sys_path(x) for x in ('/Applications/Google Chrome.app', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable')]
-                      + [Path(os.path.expandvars(r'$PROGRAMFILES/Google/Chrome/Application/chrome.exe'))])
+    d['chrome'] = any(p.exists() for p in [sys_path(x) for x in ('/Applications/Google Chrome.app', '/Applications/Microsoft Edge.app', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/microsoft-edge')]
+                      + [Path(os.path.expandvars(x)) for x in (r'$PROGRAMFILES/Google/Chrome/Application/chrome.exe', r'${PROGRAMFILES(X86)}/Microsoft/Edge/Application/msedge.exe', r'$PROGRAMFILES/Microsoft/Edge/Application/msedge.exe')])
     pbp = os.environ.get('PLAYWRIGHT_BROWSERS_PATH')
     d['playwright_browsers'] = any(Path(p).exists() for p in [HOME / 'Library' / 'Caches' / 'ms-playwright', HOME / '.cache' / 'ms-playwright',
                                                               Path(os.environ.get('LOCALAPPDATA') or HOME) / 'ms-playwright']
@@ -173,7 +173,7 @@ def main():
     print('\nTools: ' + ', '.join(f'{k}={v}' for k, v in res['deps'].items()))
     d = res['deps']
     print(f"Video render: Playwright {'found' if d['playwright'] else 'not found' if d['playwright'] is False else 'n/a (no node)'}, "
-          f"browser {dict(chrome='Google Chrome', chromium='Playwright Chromium').get(d['render_browser'], 'none')}")
+          f"browser {dict(chrome='Chrome or Edge', chromium='Playwright Chromium').get(d['render_browser'], 'none')}")
     if res['thin']:
         none = not any(x.get('files') for x in res.get('sources') or []) if isinstance(res.get('sources'), list) else False
         print('\n' + ('No AI history found here.' if none else 'Very little AI history here.')

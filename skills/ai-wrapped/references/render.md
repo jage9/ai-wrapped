@@ -62,11 +62,12 @@ Run Node 18 or newer. The renderer talks to the deck only through
 The script finds what it needs and degrades instead of failing. The kickoff already asked about anything `detect.py`
 showed missing.
 
-1. **Playwright.** Resolved from WORK (where `npm i playwright` goes), the skill directory, `NODE_PATH`, then the global npm root (never the current folder, where a planted package would run).
-   If none is found it exits with **code 3** and prints `PLAYWRIGHT_MISSING`: with the user's yes, run
-   `npm i playwright` in WORK and run the command again from there.
-2. **Browser.** Installed Google Chrome first (`channel: 'chrome'`, no download), else Playwright's bundled Chromium.
-   If neither starts it exits with **code 4** and prints `NO_BROWSER`: with a yes, run `npx playwright install chromium`
+1. **Video helper (playwright-core).** `npx make-ai-wrapped` puts it in `~/.ai-wrapped/skill/node_modules`, so it is
+   normally there. Also resolved from WORK, the skill directory, `NODE_PATH` and the global npm root (never the current
+   folder, where a planted package would run). If none is found it exits with **code 3** and prints
+   `PLAYWRIGHT_MISSING`: run `npx make-ai-wrapped` again, or with the user's yes `npm i playwright-core` in WORK.
+2. **Browser.** The installed Google Chrome, then Microsoft Edge (no download), else Playwright's Chromium. If none
+   starts it exits with **code 4** and prints `NO_BROWSER`: with a yes, run `npx playwright install chromium`
    (~150 MB). With no WebGL the background falls back to CSS gradients in the same palettes.
 3. **ffmpeg**, for the film only. If it's missing the script prints `NO_FFMPEG` with the install line, renders the
    cards anyway and exits 0. Give the user the line; don't install it yourself.

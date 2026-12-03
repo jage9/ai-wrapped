@@ -57,7 +57,7 @@ function globalRoot() { try { return execSync('npm root -g', { stdio: ['ignore',
 function loadPlaywright() {
   // WORK (where `npm i playwright` goes), the skill folder, NODE_PATH, then the global root: never the current folder,
   // where a planted node_modules/playwright would run
-  const bases = [dirname(dirname(deck)), join(here, '..'), here];
+  const bases = [dirname(dirname(deck)), join(here, '..'), here, join(os.homedir(), '.ai-wrapped', 'skill')];   // the last: where `npx make-ai-wrapped` puts its bundled playwright-core
   for (const p of (process.env.NODE_PATH || '').split(process.platform === 'win32' ? ';' : ':')) if (p) bases.push(p);
   bases.push(null);   // marks the global root: `npm root -g` runs only if nothing local resolved
   for (let base of bases) {
@@ -71,7 +71,7 @@ function loadPlaywright() {
 }
 const found = loadPlaywright();
 if (!found) {
-  console.error('PLAYWRIGHT_MISSING: Playwright is not installed. Ask the user before running `npm i playwright` in the work dir, then re-run this command. wrapped.html still works on its own.');
+  console.error('PLAYWRIGHT_MISSING: the video helper is missing. Run `npx make-ai-wrapped` again (it bundles it), or ask the user before running `npm i playwright-core` in the work dir, then re-run this command. wrapped.html still works on its own.');
   process.exit(3);
 }
 const { chromium } = found.pw;
@@ -79,7 +79,7 @@ const { chromium } = found.pw;
 // ---------- dependency ladder: browser ----------
 const ARGS = ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])];
 async function launch() {
-  const tries = [{ channel: 'chrome', label: 'Google Chrome' }, { label: 'bundled Chromium' }];
+  const tries = [{ channel: 'chrome', label: 'Google Chrome' }, { channel: 'msedge', label: 'Microsoft Edge' }, { label: 'bundled Chromium' }];
   let last;
   for (const t of tries) {
     try { const b = await chromium.launch({ args: ARGS, ...(t.channel ? { channel: t.channel } : {}) }); return { b, label: t.label }; }

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // npx make-ai-wrapped: copies the AI Wrapped skill onto this machine so your coding agent can run it.
-// No dependencies, no install scripts, no network calls, nothing read from your history. It only copies files:
+// No install scripts, no network calls, nothing read from your history. It only copies files. Its one dependency,
+// Microsoft's playwright-core, records the video with the Chrome or Edge you already have; it goes next to the skill.
 //   ~/.ai-wrapped/skill/                 always
 //   ~/.claude/skills/ai-wrapped/         if Claude Code is installed (CLAUDE_CONFIG_DIR respected)
 //   ~/.codex/skills/ai-wrapped/          if Codex is installed (CODEX_HOME respected)
 //   ~/.agents/skills/ai-wrapped/         if that shared skills folder exists
 // A folder that already holds a different skill is left alone.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +33,10 @@ const copy = dest => {
 
 const main = join(HOME, '.ai-wrapped', 'skill');
 copy(main);
+try {   // the video helper, so the user is never asked to install it
+  const pw = dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
+  cpSync(pw, join(main, 'node_modules', 'playwright-core'), { recursive: true });
+} catch {}
 const agents = [
   ['Claude Code', process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude')],
   ['Codex', process.env.CODEX_HOME || join(HOME, '.codex')],
