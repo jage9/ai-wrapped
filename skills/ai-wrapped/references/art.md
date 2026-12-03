@@ -12,9 +12,11 @@ You write the briefs. `SKILL/scripts/gen_art.py` only runs them.
 - **`proj-1` … `proj-5`**: the `projects` card (and the summary's thumbnails), one per codename.
 - **`archetype`:** one object that *is* the persona, from its title and its habit (a night-shift lamp, a red pen for
   "Professional Second-Guesser"). The card uses it automatically; without it the card shows the house `fistbump`.
+- **`whew`:** this person at the end of their year, from their top habit (a laptop asleep on a pile of takeout boxes,
+  a desk lamp left on at dawn). Without it the card shows the bundled picture every deck shares.
 - **Optional:** `topic-1` … for the `moonlighting` rows, and any key a wildcard names in its `art` field.
 - **Everything else is fixed:** the cover band, `flag` / `die` / `heartbreak` (complicated), `taximeter` (tokens),
-  `cash` (api_cost), `flame` (streak) and `whew` come from the bundled house objects. The palette
+  `cash` (api_cost) and `flame` (streak) come from the bundled house objects. The palette
   per card is assigned by the template.
 
 A key with no picture falls back to an abstract house tile, so never wait on art. Point `profile.json → art` at each

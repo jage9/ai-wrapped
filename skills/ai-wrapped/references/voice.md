@@ -73,13 +73,15 @@ the user didn't use.
 ## Codenames
 
 Each project in summary.md's PRIVATE section gets a playlist-style `title` and a short `hint`, written from its
-distinctive words, months, hours and share. Find the *story* (what it was like to work on, not what it is): a rewrite,
-an obsession, a thing that never ships, a 3-week sprint. Vary the shapes so five titles don't read like a template.
+distinctive words, months, hours and share. A codename says **what the project is**, with a twist from how it went,
+so the owner recognizes it in one second and a stranger smiles: use the folder name and distinctive words to work out
+what it is (a website, a sleep app, a bot), then say it in other words. A mood title that could be any project ("The
+Extended Cut", "Back by Popular Demand", "Summer on Fast Forward") is the failure to avoid.
 
-- "The Forever Beta" / "shipping next week since March" (many months, never done)
-- "Three Weeks in March" / "it was going to be a weekend" (one burst)
-- "The 3 a.m. Rewrite" / "same file, new moon" (a late-night cluster)
-- "I Built a Bot to Water a Plant" / "the plant is fine" (a side project that got out of hand)
+- "The Never Done Portfolio" / "shipping next week since March" (a personal site, many months, never done)
+- "The Sleep App That Kept Me Up" / "built mostly after 2 a.m." (a sleep tracker, late nights)
+- "A Bot That Orders My Lunch" / "three weeks for one sandwich" (a small automation, one burst)
+- "Weather Report for Mars" / "it rains code" (a weather app with a strange twist)
 
 Keep these out, because the codename is the only thing standing between the project and the public: no token from the
 real folder name, its repo, product or company, in any language, spelling or initials; no real product or company

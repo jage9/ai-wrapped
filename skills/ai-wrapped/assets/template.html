@@ -629,11 +629,11 @@ html.film .url5.shown{transition-delay:1.9s}
 .cv4 .tt5.ital .aw{font-size:12cqw;font-stretch:125%;transform:skewX(-12deg);letter-spacing:-.03em}
 .cv4 .tt5.ital .nm{font-style:normal;transform:skewX(-12deg);font-stretch:125%;font-weight:300}
 .cv4 .yr5{position:absolute;left:50%;bottom:14%;transform:translateX(-50%) skewX(-10deg);isolation:isolate;font-weight:900;font-stretch:62%;font-size:54cqw;letter-spacing:-.03em;line-height:1;white-space:nowrap;
-  color:var(--fi);-webkit-text-stroke:.28cqw var(--st)}
+  color:var(--fi);-webkit-text-stroke:.56cqw var(--st);paint-order:stroke fill}   /* stroke under the fill: hides the font's overlapping contours */
 .cv4 .yr5::before{content:attr(data-t);position:absolute;inset:0;z-index:-1;color:transparent;-webkit-text-stroke:1.6cqw var(--gl);filter:blur(1.4cqw);opacity:.9}
 .cv4 .yr5::after{content:attr(data-t);position:absolute;inset:0;z-index:-2;color:transparent;-webkit-text-stroke:4cqw var(--gl);filter:blur(5cqw);opacity:.45}
 .cv4 .yr5.up{transform:translateX(-50%);font-size:50cqw}
-.cv4 .yr5.hol{-webkit-text-stroke:.4cqw var(--st)}
+.cv4 .yr5.hol{-webkit-text-stroke:.8cqw var(--st)}
 /* ===== skill additions: N tools, new primitives, the no-WebGL background ===== */
 .top span{max-width:76cqw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dot{display:inline-block;flex:none;width:2.4cqw;height:2.4cqw;border-radius:50%}

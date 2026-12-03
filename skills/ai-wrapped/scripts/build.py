@@ -271,7 +271,7 @@ def main():
     # chose, the fixed credit and the private drop list) and the caption. The template and credit are fixed text, so a
     # folder that happens to share a word with them (ai-wrapped, json-tools) can't fail the build.
     errors, warnings = [], []
-    hard, soft = private_tokens(S)
+    hard, soft = private_tokens(S) if P.get('real_names') is not True else (set(), set())   # real names: the user's choice at kickoff
     scanned = {k: v for k, v in D.items() if k not in ('name', 'credit', 'art', 'portrait', 'mode', 'tone', 'lineup')}  # fixed words
     leak_scan(DATA_URI.sub('', json.dumps(scanned, ensure_ascii=False)), deck.name, hard, soft, errors.append, warnings.append)
     leak_scan(share_text(S, P).replace(SHARE_CREDIT, ''), share.name, hard, soft, errors.append, warnings.append)

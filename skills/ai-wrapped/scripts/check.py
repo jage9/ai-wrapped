@@ -225,6 +225,8 @@ def main():
     except (OSError, ValueError) as e:
         print(f'ERROR profile.json: {type(e).__name__}: {e}')
         sys.exit(1)
+    if prof.get('real_names') is True:   # the user chose their real project names at the kickoff: they may show on the cards
+        hard, soft = set(), set()
     tone = prof.get('tone', 'spicy')
     lineup = prof.get('lineup') or []
     wild = {w.get('id'): w for w in prof.get('wildcards') or []}
