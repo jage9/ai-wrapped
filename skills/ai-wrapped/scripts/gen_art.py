@@ -271,6 +271,11 @@ def latest_image(work: Path) -> Path:
         raise ValueError(f"no picture under {root} from the last 30 minutes. Make it first, or pass --file PATH.")
     pick = fresh[0]
     taken = {e.get("sha1"): k for k, e in read_manifest(work).items() if isinstance(e, dict) and e.get("sha1")}
+    skip = set((read_json(work / "art" / "probe.json", {}) or {}).get("skip") or [])
+    fresh = [p for p in fresh if sha1(p) not in skip]  # the --check test picture is never a real one
+    if not fresh:
+        raise ValueError("the only new picture is the --check test picture. Make this key's picture first, or pass --file PATH.")
+    pick = fresh[0]
     h = sha1(pick)
     if h in taken:
         raise ValueError(f"the newest picture is already recorded as '{taken[h]}'. Make this key's picture first, "
@@ -529,14 +534,24 @@ def probe_codex(work: Path) -> tuple:
         return True, "a test picture worked in the last 12 hours"
     print(f"[gen_art] probing: asking Codex for one tiny test picture (up to {PROBE_TIMEOUT} s)...", file=sys.stderr)
     tmp = Path(tempfile.mkdtemp(prefix="aiw-probe-"))
+    before = set(snapshot())
     try:
         res, err = Runner(tmp, PROBE_TIMEOUT).attempt({"key": "probe", "brief": "a small white pebble"}, 1)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    # the test picture must never be taken for a real one by --latest
+    made = [sha1(Path(f)) for f in set(snapshot()) - before if Path(f).is_file()]
+    if made:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps({**(c if isinstance(c, dict) else {}), "skip": sorted(set((c or {}).get("skip") or []) | set(made))}), encoding="utf-8")
+        except OSError:
+            pass
+        c = read_json(cache, {})
     if res:
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps({"ok": True, "t": time.time()}), encoding="utf-8")
+            cache.write_text(json.dumps({"ok": True, "t": time.time(), "skip": (c or {}).get("skip") or []}), encoding="utf-8")
         except OSError:
             pass
         return True, f"a test picture worked ({res['seconds']} s)"
