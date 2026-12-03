@@ -78,7 +78,7 @@ so the owner recognizes it in one second and a stranger smiles: use the folder n
 what it is (a website, a sleep app, a bot), then say it in other words. A mood title that could be any project ("The
 Extended Cut", "Back by Popular Demand", "Summer on Fast Forward") is the failure to avoid.
 
-- "The Never Done Portfolio" / "shipping next week since March" (a personal site, many months, never done)
+- "The Recipe App Nobody Ordered" / "shipping next week since March" (a cooking app, many months, never done)
 - "The Sleep App That Kept Me Up" / "built mostly after 2 a.m." (a sleep tracker, late nights)
 - "A Bot That Orders My Lunch" / "three weeks for one sandwich" (a small automation, one burst)
 - "Weather Report for Mars" / "it rains code" (a weather app with a strange twist)
