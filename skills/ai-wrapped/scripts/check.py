@@ -6,7 +6,7 @@
 Exit 0: no errors. 1: errors to fix. 2: nothing to check (no stats.json, or nothing was found on this machine).
 
 Errors (must fix):
-- lineup: a card that isn't eligible (and isn't a wildcard), cover/whew/summary out of place, more than 16 cards
+- lineup: a card that isn't eligible (and isn't a wildcard), cover/whew/summary out of place, more than 25 cards
 - codenames keyed by anything but the project ids p1, p2... from stats.json
 - a private token anywhere in profile.json: see private_tokens() (build.py scans the built deck and share.txt the same way)
 - a home path, the user's account name, or an email address
@@ -236,11 +236,19 @@ def main():
         err('lineup must start with cover')
     if lineup[-2:] != ['whew', 'summary']:
         err('lineup must end with whew, summary')
-    if len(lineup) > 16:
-        err(f'lineup has {len(lineup)} cards (max 16, wildcards included)')
+    if len(lineup) > 25:
+        err(f'lineup has {len(lineup)} cards (max 25, wildcards included)')
+    elif len(lineup) > 16:
+        warn(f'lineup has {len(lineup)} cards: fine for the preview shortlist, but the film runs past 100 s; 12-16 is the sweet spot')
     for c in lineup:
         if c not in eligible and c not in wild:
             err(f"card '{c}' is not eligible: {(S.get('skipped') or {}).get(c, 'unknown card id')}")
+    chosen = set(lineup) | set(prof.get('pick') or [])
+    for c in ('api_cost', 'moonlighting'):
+        if c in eligible and c not in chosen:
+            warn(f"'{c}' is eligible but not in the lineup: people love this card; keep it in the long list")
+    if len(wild) < 2:
+        warn('fewer than 2 wildcards: write cards only this person could get (SKILL.md step 5)')
     if tone == 'clean' and 'swear_curve' in lineup:
         err("tone 'clean' can't include swear_curve")
     copy = prof.get('copy') or {}

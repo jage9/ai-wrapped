@@ -87,7 +87,7 @@ def columns(con, table):
 
 
 def zst_lines(path):
-    """Yield raw lines from .jsonl or .jsonl.zst (Python 3.14 compression.zstd, else the zstd CLI)."""
+    """Yield raw lines from .jsonl or .jsonl.zst (Python 3.14 compression.zstd, else the zstd CLI, else Node 22.15+)."""
     if denied(path):
         raise PermissionError(f'refusing to read {Path(path).name}')
     if not str(path).endswith('.zst'):
@@ -101,12 +101,35 @@ def zst_lines(path):
         return
     except ImportError:
         pass
-    try:
-        p = subprocess.Popen(['zstd', '-dcq', str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1 << 20)
-    except FileNotFoundError:
+    from shutil import which
+    if which('zstd'):
+        cmd = ['zstd', '-dcq', str(path)]
+    elif _node_zstd():   # Node 22.15+ ships zstd, and npx means Node is here
+        cmd = [which('node'), '-e', _NODE_UNZSTD, str(path)]
+    else:
         raise RuntimeError('zstd-unavailable')
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1 << 20)
     yield from p.stdout
     p.wait()
+
+
+_NODE_UNZSTD = ("const z=require('zlib'),fs=require('fs');"
+                "fs.createReadStream(process.argv[1]).pipe(z.createZstdDecompress()).pipe(process.stdout)")
+_node_ok = None
+
+
+def _node_zstd():
+    global _node_ok
+    if _node_ok is None:
+        from shutil import which
+        node = which('node')
+        try:
+            _node_ok = bool(node) and subprocess.run(
+                [node, '-e', "process.exit(typeof require('zlib').createZstdDecompress==='function'?0:1)"],
+                capture_output=True, timeout=20).returncode == 0
+        except Exception:
+            _node_ok = False
+    return _node_ok
 
 
 def can_read_zst():
@@ -115,7 +138,7 @@ def can_read_zst():
         return True
     except ImportError:
         from shutil import which
-        return bool(which('zstd'))
+        return bool(which('zstd')) or _node_zstd()
 
 
 # ---------------------------------------------------------------- time

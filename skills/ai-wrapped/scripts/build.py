@@ -238,6 +238,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--work', required=True)
     ap.add_argument('--out', help='output folder (default WORK/out)')
+    ap.add_argument('--preview', action='store_true', help='write out/preview.html with card numbers, for the shortlist')
     ap.add_argument('--skip-check', action='store_true', help='skip check.py (tests only)')
     a = ap.parse_args()
     work = Path(a.work).expanduser()
@@ -257,13 +258,15 @@ def main():
             sys.exit(1)
     P = json.load(open(work / 'profile.json', encoding='utf-8'))
     D = deck_data(S, P, work)
+    if a.preview:
+        D['preview'] = True
     tpl = (SKILL / 'assets' / 'template.html').read_text(encoding='utf-8')
     font = base64.b64encode((SKILL / 'assets' / 'archivo.woff2').read_bytes()).decode()
     data = json.dumps(D, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     html = tpl.replace('__ARCHIVO__', font).replace('/*__DATA__*/null', data, 1)
     html = html.replace('<title>AI Wrapped</title>', f"<title>{'AI Wrapped ' + str(S['year'])}</title>", 1)
     out.mkdir(parents=True, exist_ok=True)
-    deck, share = out / 'wrapped.html', out / 'share.txt'
+    deck, share = out / ('preview.html' if a.preview else 'wrapped.html'), out / 'share.txt'
     deck.write_text(html, encoding='utf-8')
     share.write_text(share_text(S, P), encoding='utf-8')
     # leak scan the built files (pictures are base64 noise, so they're left out of the scan)
@@ -272,7 +275,7 @@ def main():
     # folder that happens to share a word with them (ai-wrapped, json-tools) can't fail the build.
     errors, warnings = [], []
     hard, soft = private_tokens(S) if P.get('real_names') is not True else (set(), set())   # real names: the user's choice at kickoff
-    scanned = {k: v for k, v in D.items() if k not in ('name', 'credit', 'art', 'portrait', 'mode', 'tone', 'lineup')}  # fixed words
+    scanned = {k: v for k, v in D.items() if k not in ('name', 'credit', 'art', 'portrait', 'mode', 'tone', 'lineup', 'preview')}  # fixed words
     leak_scan(DATA_URI.sub('', json.dumps(scanned, ensure_ascii=False)), deck.name, hard, soft, errors.append, warnings.append)
     leak_scan(share_text(S, P).replace(SHARE_CREDIT, ''), share.name, hard, soft, errors.append, warnings.append)
     for w in warnings:

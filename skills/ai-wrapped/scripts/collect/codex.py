@@ -217,7 +217,7 @@ def main():
             files.append(f)
     zst = [f for f in files if f.endswith('.zst')]
     if zst and not can_read_zst():
-        src['notes'].append(f'{len(zst)} compressed Codex logs skipped (install zstd or use Python 3.14+); counts come from the state DB')
+        src['notes'].append(f'{len(zst)} compressed Codex logs skipped (needs zstd, Node 22.15+ or Python 3.14+); counts come from the state DB')
         files = [f for f in files if not f.endswith('.zst')]
     log(f'codex: {len(files)} rollouts ({len(zst)} compressed), {len(db_threads)} threads in DB')
     seen_turn, seen_p, seen_t, seen_e, seen_r = set(), set(), set(), set(), set()

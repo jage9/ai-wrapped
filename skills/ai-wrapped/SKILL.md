@@ -64,6 +64,36 @@ The numbered steps work in plain order on any host. These overlaps are optional 
 
 You own everything private. Helpers never read PRIVATE, `rows/` or any log.
 
+## How to think
+
+The scripts are fast; your judgment is the product. A deck that only fills the catalog looks like everyone else's.
+A deck built on what you *understood* about this person is the one they post. So slow down where it matters:
+
+| Step | Who you are | Effort |
+|---|---|---|
+| 1 Detect, 3 Collect | data engineer | quick: run the scripts, read their output |
+| 3 Coverage audit | forensic data engineer | deep: no unexplained gap moves on |
+| 4 Read and synthesize | data analyst | deepest: spend most of your thinking here |
+| 5 Lineup | creative director | deep |
+| 6 Copy | comedy writer | deep, then a second pass that cuts every weak line |
+| 7 Art | art director | careful: one image per idea, made for this person |
+| 2, 8 Questions | a friendly app | short and plain |
+| 9–10 | editor | quick, eyes open |
+
+If your host lets you raise your thinking or reasoning level, use the highest for steps 3–7. Never skip a deep step
+to save time: the minutes go into the part people actually see.
+
+- **First principles.** Rebuild the year from the numbers before writing a word. For each source: how much history
+  is on disk, how much was read, which months. Then the person: when they work, what they build, how they talk to
+  the agent, what else they use AI for, what changed across the year and when.
+- **Second order.** For every fact ask "if this is true, what else must be true?", then check it in the data.
+  3B tokens over 64 prompts means prompts were missed, not that they type little. Peaks at 1 am plus a weekday streak
+  means a day job and a night project. The fact behind the fact is usually the best card.
+- **Their own cards.** The catalog is a floor, not a ceiling. At least two cards should say something about this
+  person that no catalog card says, with their own copy, palette and custom image (step 5).
+- **Honest numbers.** Never pad or guess a number to make a better card. A real undercount gets one plain line at
+  delivery.
+
 ## 1. Detect
 
 *Be a careful data engineer: run the scripts and read their output, never the raw logs.*
@@ -115,7 +145,9 @@ What each question decides:
    - the video, if something is missing (see step 1): "To make the video I need a free tool called ffmpeg. Install
      it for you?" · "Skip the video". On a yes, run the install line from `references/render.md` yourself.
 
-Add one plain line, not a question: "Use ChatGPT, Claude.ai or Gemini a lot? Export your data and give me the file for
+Add two plain lines, not questions: "Tell me anything your year was about (a launch, a new job, a move, a new
+hobby) and I'll look for it in your history." Their answer becomes hypotheses for step 4, never copy you invent.
+And: "Use ChatGPT, Claude.ai or Gemini a lot? Export your data and give me the file for
 an extra card." Pass the exact paths they give with `--chat`. Never look for export files or list their folder:
 `collect_all.py` reports a missing path, and a Downloads listing shows every other private file in it.
 
@@ -137,16 +169,40 @@ Each collector fails soft with one line; mention a failure in one line. Big hist
 on an empty `stats.json`). Say so plainly and point to `references/remote.md`: logs live where the agent ran, so run the skill
 there, copy the history folders here, or add chat exports. Never fake a deck.
 
+**Coverage audit (deep, before step 4).** The scripts crawl every file; your job is to prove they read what is
+there. Put `summary.md`'s `Coverage per tool` line next to `detect.py`'s files, size and dates for each source that
+is in, and flag:
+- a lot on disk but little read: hundreds of MB or more, or 100+ files, yet a few hundred prompts or fewer;
+- tokens per prompt above about 1M (token logs were read, the prompts were not);
+- `detect.py` dates reaching months that the coverage dates don't;
+- a `Notes:` line saying something was skipped, or a source with 0 prompts.
+
+For each flag, find the cause before moving on: run `probe.py` on one or two of that tool's biggest and newest files
+(it prints key and column names only) and compare with the tool's row in `references/sources.md`. A missing
+decompressor or tool: ask in one plain line to install it. Prompts in files the bundled reader doesn't read: write a
+spec for just those files under a new tool key (`cursor_chat`; never read a file twice) and rerun `collect_all.py`.
+Two rounds at most. Whatever is still short gets one honest line at delivery ("Cursor looks undercounted: its newer
+chats use a format I can't read yet").
+
 ## 4. Read the summary
 
 *Be a data analyst hunting for the story: what is surprising about this person?*
 
-Read `WORK/summary.md` (about 7 KB): totals, habits, `Standouts`, eligible and skipped cards, the PRIVATE project
-list. Take your time here: this step decides whether the deck feels like *them* or like a template. Before picking
-cards, write yourself five surprising facts about this person (private notes, never shown), each one number plus why
-it's funny or telling. Look past the biggest number for two facts that tell a story together (the most limit walls in
-the month they switched tools; the longest break right before the streak). Build the lineup and wildcards around
-those five.
+Read all of `WORK/summary.md` (about 7 KB) and the parts of `WORK/stats.json` it points to: totals, months,
+hours, habits, `Standouts`, models, cost, extras, eligible and skipped cards, the PRIVATE project list. This step
+decides whether the deck feels like *them* or like a template. Think longest here.
+
+1. **Portrait.** In private notes (never shown), describe this person in five sentences, the way a friend who read
+   every number would: their rhythm, what they build, how they talk to agents, what else AI does for them, how the
+   year turned.
+2. **Insights.** Write 8–12 candidate insights. Each: the number or numbers (with their `stats.json` paths), why it
+   is funny or telling, and the card it becomes. Look for pairs that tell a story together (the most limit walls in
+   the month they switched tools; the longest break right before the streak; swears peaking the month a project
+   shipped). Use what they told you at the kickoff as hypotheses to check.
+3. **Test your hunches.** Any guess about their life (a launch, a wedding, a job hunt, a trip, a language, a sport) can
+   be counted without reading a prompt: add it as a theme to `WORK/topics.json` and rerun `--topics` (below). Keep
+   what lands, drop what doesn't.
+4. **The spine.** Keep the five strongest insights. Build the lineup, the wildcards and the archetype around them.
 
 **Moonlighting (do it by default).** This is often the card people share most: what else they used AI for. PRIVATE
 ends with the top words from chats with no project folder. Whenever they suggest even 2–5 parts of life, write `WORK/topics.json` (`{"theme": ["keyword", "two words", ...]}`, 10–20 keywords each) and run
@@ -158,11 +214,17 @@ wouldn't post. Skip the card only when the words show nothing postable.
 
 *Be a creative director building a 60–100 s story arc.*
 
-Read `references/cards.md`. Pick 10–16 cards in its beat order, the ones that tell *this* person's year (a thin deck
-is fine). Invent wildcard pages freely for whatever the catalog misses, with their own copy, art and palette; the
-best card is often one of these. Aim for at least one or two: a deck of only catalog cards feels generic. Also
-prefer the personal cards whenever they are eligible (`moonlighting`, `swear_curve` or `clean_mouth`, `on_repeat`,
-`typos`): they are what makes it *their* Wrapped. The style is fixed, the content is yours.
+Read `references/cards.md`. Write a long list, so the user can shortlist: every eligible card that says something
+about this person, plus your wildcards, up to 25 in beat order. That list is the `lineup` for the preview; put your
+recommended cut of 12–16 in `"pick"` (card ids). A thin history makes a short list, and that's fine.
+
+- **Wildcards are the heart.** Turn your best spine insights that no catalog card covers into wildcard pages, each
+  with its own copy, a palette that fits its mood and a custom image (`references/cards.md` → Wildcards). Aim for
+  three or more; at least two in the recommended cut.
+- **Always in the long list when eligible:** `api_cost` (people love seeing the bill), `moonlighting`, `swear_curve`
+  or else `clean_mouth`, `on_repeat`, `typos`. They are what makes it *their* Wrapped.
+
+The style is fixed, the content is yours.
 
 ## 6. Codenames, persona, copy
 
@@ -176,18 +238,29 @@ then the archetype, then each card's copy, all in `WORK/profile.json` (format in
 
 *Be an art director briefing a photographer: one object per idea.*
 
-Follow `references/art.md`. Never wait on art: a missing image falls back to the library.
+Follow `references/art.md`. When art is on, every image is made for this person: the persona, the `whew` card,
+each project from its codename and hint, and every wildcard (name its key in the wildcard's `art` field). Brief each
+one from the insight behind its card, not from a generic prompt. Never wait on art: a missing image falls back to the
+library.
 
 ## 8. Review: one short question
 
 *The creative director again: show the cut, take one round of notes.*
 
-Under 60 words, plain language: the persona and its line, two favourite lines, the codenames. No card list, no counts
-of what was skipped, no jargon. Then: **Ship it** (recommended) · Change something. For example:
+First build the long list as a preview: `python3 SKILL/scripts/build.py --work WORK --preview` writes
+`WORK/out/preview.html`, a story they tap through with "card 7 of 22" on every card. Open it for them if you can.
+Then one short message, plain language: the persona and its line, two favourite lines, the codenames, and your cut
+by card number. No jargon, no counts of what was skipped. Then: **Ship my cut** (recommended) · Pick my own. For
+example:
 
 > You're **The Cut-In Director**: "Your agents got notes before they finished the sentence."
 > Favourite lines: "July came in loud." · "Sometimes it was faster to point."
 > Projects: The Extended Cut, Back by Popular Demand.
+> I wrote 22 cards (open preview.html and tap through). My cut: 1–4, 6, 8, 9, 11–14, 17, 21, 22.
+> Tell me numbers to add or drop, or anything to change.
+
+In a non-interactive run, ship your cut. Then set `lineup` to the chosen cards in the same order (cover first, `whew` and `summary` last). 12–16 cards keep the
+film at 60–100 s; more is fine if they want it, and the film just runs longer.
 
 If the API bill card was cut because a model has no known price, add one line ("I left out the API bill: I don't know
 one model's price. Want me to look it up?"; network only on a yes, `references/pricing.md`). If they write in another
@@ -212,8 +285,9 @@ own file.
 ## 10. Deliver
 
 Give the paths: `WORK/out/cards/`, `WORK/out/wrapped.mp4` (and the smaller `wrapped-share.mp4`),
-`WORK/out/wrapped.html`, `WORK/out/share.txt`; on a remote machine, the `scp` line from `references/remote.md`. One
-line on what was estimated or missing.
+`WORK/out/wrapped.html`, `WORK/out/share.txt`; on a remote machine, the `scp` line from `references/remote.md`. Say
+that `wrapped.html` is a story to read at their own pace: tap to go on, tap the left edge to go back. One line on what
+was estimated or missing.
 
 Then, once:
 

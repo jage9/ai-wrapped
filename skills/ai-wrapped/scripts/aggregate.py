@@ -602,7 +602,8 @@ def main():
     S = dict(
         year=year, generated=datetime.datetime.now().isoformat(timespec='seconds'), mode=mode,
         tools=[dict(key=t, label=LABEL[t], prompts=by_tool[t], sessions=sum(1 for s in sess if s['tool'] == t),
-                    first=min((p['d'] for p in P if p['tool'] == t), default=None), tokens=sum(tok[t])) for t in tools],
+                    first=min((p['d'] for p in P if p['tool'] == t), default=None),
+                    last=max((p['d'] for p in P if p['tool'] == t), default=None), tokens=sum(tok[t])) for t in tools],
         totals=dict(prompts=len(P), typed=len(T), sessions=len(sess), sessions_estimated=est_sessions, hours=round(hours),
                     days=len(days), words_typed=sum(p['w'] for p in T), images=sum(p['img'] for p in P),
                     both_days=sum(1 for d in days if len(day_tool[d]) > 1) if len(tools) > 1 else None),
@@ -654,6 +655,9 @@ def main():
     if coverage['partial']:
         w(f"**Coverage: only {coverage['span_days']} days of history ({coverage['first_day']} to {coverage['last_day']}).** Don't call it 'your year'; say 'since <month>'.")
     w(f'Mode: **{mode}** · tools: ' + ', '.join(f"{x['label']} ({fmt(x['prompts'])} prompts)" for x in S['tools']))
+    w('Coverage per tool (audit against detect.py, SKILL.md step 3): ' + ' · '.join(
+        f"{x['label']} {fmt(x['prompts'])} prompts, {fmt(x['sessions'])} sessions, {x['tokens'] / 1e6:,.0f}M tokens"
+        f" ({x['tokens'] // max(1, x['prompts']):,} per prompt), {str(x['first'] or '-')[:10]} to {str(x['last'] or '-')[:10]}" for x in S['tools']))
     t_ = S['totals']
     w(f"Totals: {fmt(t_['prompts'])} prompts ({fmt(t_['typed'])} typed), {fmt(t_['sessions'])} sessions, ~{fmt(t_['hours'])} active hours, {t_['days']} days, {fmt(t_['words_typed'])} words typed.")
     w('Months: ' + ' '.join(f"{r[0]}:{sum(r[1:])}" for r in S['months']) + (' · lead changes: ' + ', '.join(f"{x['label']} {LABEL[x['from_tool']]}→{LABEL[x['to_tool']]}" for x in switches) if switches else ''))

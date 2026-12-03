@@ -18,6 +18,7 @@ svg.defs{position:absolute;width:0;height:0}
 
 /* chrome */
 .top{text-shadow:0 0 1.6cqw rgb(20 20 20 / .8),0 0 4cqw rgb(20 20 20 / .5);position:absolute;z-index:30;top:4.2cqw;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:1.4cqw;font-size:2.7cqw;font-weight:600;font-stretch:110%;letter-spacing:.01em;opacity:.92}
+#pn{position:absolute;z-index:40;left:0;right:0;bottom:7.5cqw;text-align:center;font-size:2.8cqw;font-weight:700;letter-spacing:.02em;pointer-events:none;text-shadow:0 0 1.6cqw rgb(20 20 20 / .9)}
 .top img{width:6.2cqw;height:6.2cqw;object-fit:contain}
 .top img+img{margin-left:-.4cqw}
 .top span{margin-left:.6cqw}
@@ -655,7 +656,7 @@ html.film .url5.shown{transition-delay:1.9s}
 </div>
 <script>
 /* AI Wrapped deck. Data comes from build.py (stats.json + profile.json + art); nothing in here is about one person.
-   Deck: ?manual (tap/arrow keys), autoplay by default. Film: ?film&bpm=120 (references/motion.md). ?nogl forces the
+   Deck: a story you tap through (left edge goes back; arrows/space; P toggles autoplay); ?auto plays it by itself. Film: ?film&bpm=120 (references/motion.md). ?nogl forces the
    no-WebGL background. The renderer talks only to window.__wrapped. */
 const D = /*__DATA__*/null;
 const CV = D.art || {}, CP = D.copy || {}, Q = new URLSearchParams(location.search);
@@ -1351,6 +1352,7 @@ const FX = (() => {
 /* ---------- story engine ---------- */
 const stage = document.getElementById('stage'), wrap = document.getElementById('slides'), bar = document.getElementById('bar');
 document.getElementById('top').innerHTML = `<span>${OWNER ? OWNER + '’s' : 'Your'} AI Wrapped</span>`;
+if (D.preview) stage.insertAdjacentHTML('beforeend', '<div id="pn"></div>');   /* preview: card numbers to pick by */
 S.forEach(s => {
   const el = document.createElement('section'); el.className = 'slide'; el.style.setProperty('--tint', s.tint); el.dataset.id = s.id || '';
   el.innerHTML = s.html; wrap.appendChild(el); bar.insertAdjacentHTML('beforeend', '<i><b></b></i>');
@@ -1410,7 +1412,7 @@ function countUp(el) {
     if (k < 1) el._raf = requestAnimationFrame(step); })(t0);
 }
 const params = Q;
-let cur = -1, beat = -1, auto = !params.has('manual'), timers = [], adv = null, fxAt = -1;
+let cur = -1, beat = -1, auto = FILM ? !params.has('manual') : (params.has('auto') || params.has('autoplay')), timers = [], adv = null, fxAt = -1;
 
 function showBeat(el, b) {
   el.querySelectorAll(`[data-in="${b}"]`).forEach(n => { n.classList.add('shown'); n.classList.remove('gone'); });
@@ -1444,6 +1446,7 @@ function go(i) {
     else timers.push(setTimeout(() => stage.classList.add('end'), S[i].ms - 1500));
   }
   segs.forEach((s, k) => { const b = s.firstChild; b.style.transition = 'none'; b.style.width = k < i ? '100%' : '0'; });
+  const pn = document.getElementById('pn'); if (pn) pn.textContent = `card ${i + 1} of ${S.length}`;
   progress();
 }
 function progress() {
@@ -1456,7 +1459,7 @@ function forward() {
   if (beat < s.beats.length - 1) { timers.forEach(clearTimeout); timers = []; for (let b = beat + 1; b < s.beats.length; b++) showBeat(slides[cur], b); return; }
   go(cur + 1);
 }
-if (params.has('manual')) stage.addEventListener('click', e => { const r = stage.getBoundingClientRect(); (e.clientX - r.left < r.width * .28) ? go(cur - 1) : forward(); });
+if (!FILM || params.has('manual')) stage.addEventListener('click', e => { const r = stage.getBoundingClientRect(); (e.clientX - r.left < r.width * .28) ? go(cur - 1) : forward(); });
 addEventListener('keydown', e => {
   if (['ArrowRight', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); forward(); }
   else if (e.key === 'ArrowLeft') go(cur - 1);

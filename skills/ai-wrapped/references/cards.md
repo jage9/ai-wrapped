@@ -1,8 +1,8 @@
 # Cards
 
 You are the creative director here: pick the cards that tell this person's year as a 60–100 s story, then fill them.
-`aggregate.py` decides which cards the data supports (`stats.json` → `eligible`, `skipped` with reasons); you pick
-10–16 and write their copy in `profile.json`. Layout, colour, type and motion are the template's, the same for everyone.
+`aggregate.py` decides which cards the data supports (`stats.json` → `eligible`, `skipped` with reasons); you write a long list of up to 25
+(the user shortlists it at review) and its copy in `profile.json`. Layout, colour, type and motion are the template's, the same for everyone.
 
 ## Lineup order
 
@@ -18,8 +18,9 @@ You are the creative director here: pick the cards that tell this person's year 
 | identity | `archetype`, `letter` (the letter goes last, right before `whew`) |
 
 The beat table decides the order; within a beat, order for rhythm. Start with `cover`, end with `whew`, `summary`,
-and open with the strongest number. Most cards run 4–6 s in the film, so 12–16 cards (wildcards included; 16 is the
-ceiling) make 60–100 s. A wildcard goes in the beat its number belongs to.
+and open with the strongest number. Most cards run 4–6 s in the film, so 12–16 cards (wildcards included) make
+60–100 s. The preview's long list can hold up to 25; `pick` is your recommended
+cut. A wildcard goes in the beat its number belongs to.
 
 ## Tool modes
 
@@ -118,8 +119,8 @@ an example only if it fits this person's data exactly; twenty decks with the sam
 
 Cards you invent for this person: the catalog is a starting kit, not the menu. Anything their data says that no
 catalog card shows (a 312-prompt Sunday, 1,900 ssh commands, the week two agents traded places) can be its own page,
-with its own copy, layout primitive, picture and colour. Use as many as the story needs; the 16-card ceiling and the
-60–100 s film still hold, so a strong wildcard usually replaces a weaker catalog card. Start from `Standouts` in
+with its own copy, layout primitive, picture and colour. Use as many as the story needs; in the recommended cut a strong
+wildcard usually replaces a weaker catalog card, so the film stays near 60–100 s. Start from `Standouts` in
 `summary.md`, then look for a combination of two facts. A good wildcard is one number, one comparison, one line. It
 needs no entry in `eligible`; put its `id` in `lineup`. The look stays the house style: same type, motion and
 palettes, so an invented page sits in the deck as if it was always there.
@@ -163,6 +164,7 @@ Write `WORK/profile.json`. `build.py` merges it with `stats.json`; `check.py` ve
   (small print: an estimate or caveat), `switch_note` (`arc`), `body` (`letter`), `variant` (`api_cost`). Other slots
   are ignored with a warning. Lengths: `voice.md`.
 - **List filters:** `copy.on_repeat.drop` (hits to leave out) and `copy.typos.keep` (the `meant` words to show).
+- **`pick`:** your recommended cut of the long list (card ids, same order), shown at review.
 - **Optional keys:** `portrait` (a photo the user gave you, on the summary card), `share` (the `share.txt` caption;
   the credit line is added), `art` (picture key → file in WORK; `art.md`).
 
