@@ -14,7 +14,8 @@ You write the briefs. `SKILL/scripts/gen_art.py` only runs them.
   "Professional Second-Guesser"). The card uses it automatically; without it the card shows the house `fistbump`.
 - **`whew`:** this person at the end of their year, from their top habit (a laptop asleep on a pile of takeout boxes,
   a desk lamp left on at dawn). Without it the card shows the bundled picture every deck shares.
-- **Optional:** `topic-1` … for the `moonlighting` rows, and any key a wildcard names in its `art` field.
+- **`topic-1` …** for the `moonlighting` rows, and **any key a wildcard names** in its `art` field. Make these
+  whenever art is on: they are the most personal pictures in the deck.
 - **Everything else is fixed:** the cover band, `flag` / `die` / `heartbreak` (complicated), `taximeter` (tokens),
   `cash` (api_cost) and `flame` (streak) come from the bundled house objects. The palette
   per card is assigned by the template.

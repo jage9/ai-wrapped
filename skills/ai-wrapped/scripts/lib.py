@@ -14,6 +14,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 HOME = Path.home()
@@ -90,6 +91,11 @@ def zst_lines(path):
     """Yield raw lines from .jsonl or .jsonl.zst (Python 3.14 compression.zstd, else the zstd CLI, else Node 22.15+)."""
     if denied(path):
         raise PermissionError(f'refusing to read {Path(path).name}')
+    if str(path).endswith('.gz'):
+        import gzip
+        with gzip.open(path, 'rb') as fh:
+            yield from fh
+        return
     if not str(path).endswith('.zst'):
         with open(path, 'rb') as fh:
             yield from fh
@@ -196,8 +202,17 @@ can't i'm it's let us lets im dont thats whats its youre theres ive id ill also 
 many every there's maybe please thank thanks hey hi oh then than been being able also into onto via per etc
 """.split())
 WORD = re.compile(r"[a-z][a-z']+")
-SWEAR = re.compile(r"\b(fuck\w*|motherf\w*|shit\w*|bullshit\w*|goddamn\w*|damn\w*|wtf|ffs|crap\w*|bitch\w*|asshole\w*|bastard\w*)\b", re.I)
-BRO = re.compile(r'\b(bro|bruh|dude|mate|bhai)\b', re.I)
+# English swears the first list missed: (root, the forms that count as it). Left out on purpose, because they collide
+# with code or everyday words: fuk (Fukushima), bloody, dick, mist.
+SWEAR_FORMS = (
+    ('damn', r'dammit'), ('goddamn', r'goddamm?it'), ('fuck', r'fck(?:ing|in|ed|s|n)?|fk(?:ing|in|n)'),
+    ('piss', r'piss(?:ed|es|ing|y)?'), ('dickhead', r'dickheads?'), ('bollocks', r'bollocks'), ('wanker', r'wankers?'),
+    ('cunt', r'cunts?'), ('dumbass', r'dumbass(?:es)?'), ('jackass', r'jackass(?:es)?'), ('arsehole', r'arseholes?'), ('stfu', r'stfu'),
+)
+SWEAR = re.compile(r"\b(fuck\w*|motherf\w*|shit\w*|bullshit\w*|goddamn\w*|damn\w*|wtf|ffs|crap\w*|bitch\w*|asshole\w*|bastard\w*|"
+                   + '|'.join(f for _, f in SWEAR_FORMS) + r")\b", re.I)
+SWEAR_FORM_RX = [(root, re.compile(f, re.I)) for root, f in SWEAR_FORMS]
+BRO = re.compile(r'\b(bro|bruh|bruv|dude|mate|bhai)\b', re.I)
 NO_OPEN = re.compile(r"(no|nope|nah|don'?t|do not|never|stop|wrong)\b")
 POLITE = re.compile(r'\b(please|pls|plz|thanks|thank you|thx|ty)\b', re.I)
 SHELL_PASTE = re.compile(r'^(Last login:|\S+@\S+[:\s~]|\$ |PS [A-Z]:\\|Traceback \(most recent|\s*at \S+\(|\{\s*"|\[\d{4}-)')
@@ -211,16 +226,30 @@ def swear_root(w):
     for r, _ in ROOTS:
         if w.startswith(r):
             return r
+    for root, rx in SWEAR_FORM_RX:  # chutiye -> chutiya, dammit -> damn
+        if rx.fullmatch(w):
+            return root
     return w
 
 
+VOWELS = 'aeiouáàâäãéèêëíìîïóòôöõúùûü'
+
+
 def bleep(w):
-    """Keep the shape and the last letter: fucking -> f**king, shit -> sh*t."""
+    """Keep the shape and the last letter: fucking -> f**king, shit -> sh*t, dammit -> d*mmit."""
     lw = w.lower()
     for r, b in ROOTS:
         if lw.startswith(r):
             return b if r == 'motherf' else b + w[len(r):]
-    return w
+    if not SWEAR.fullmatch(w):
+        return w
+    m = re.match(rf'(.[^{VOWELS}]*)([{VOWELS}]+)(.+)', w, re.I)  # first vowel run after the opening letters
+    out = m.group(1) + '*' * len(m.group(2)) + m.group(3) if m else w[0] + '*' * (len(w) - 2) + w[-1]
+    i = 1
+    while SWEAR.search(out) and i < len(out) - 1:  # never leave a word the swear check would still catch
+        out = out[:i] + '*' + out[i + 1:]
+        i += 1
+    return out
 
 
 def clean(t):
@@ -244,13 +273,14 @@ def features(text, images=0):
     toks = WORD.findall(c.lower().replace('’', "'"))
     content = [w for w in toks if w not in STOP and len(w) > 2]
     h = norm_hit(text)
+    cn = unicodedata.normalize('NFC', c)  # a decomposed ñ/é/ß still matches the swear and polite lists
     f = dict(w=words, p=int(paste), img=images,
              k=content[:60] if not paste else [],
              f=toks[0] if toks else '',
-             sw=[m.group(1).lower() for m in SWEAR.finditer(c)] if not paste else [],
-             bro=[m.lower() for m in BRO.findall(c)] if not paste else [],
+             sw=[m.group(1).lower() for m in SWEAR.finditer(cn)] if not paste else [],
+             bro=[m.lower() for m in BRO.findall(cn)] if not paste else [],
              no=int(bool(NO_OPEN.match(text.lower().lstrip(' "\'*-')))),
-             pol=len(POLITE.findall(c)) if not paste else 0,
+             pol=len(POLITE.findall(cn)) if not paste else 0,
              q=int(text.rstrip().endswith('?')),
              h=hashlib.sha1(h.encode()).hexdigest()[:12])
     if text and len(text) <= 25 and len(text.split()) <= 3 and re.fullmatch(r"[a-z][a-z' ?!.,]*", h):

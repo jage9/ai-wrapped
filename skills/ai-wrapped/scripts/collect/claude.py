@@ -28,6 +28,8 @@ INJECTED = ('<command-name>', '<command-message>', '<command-args>', '<local-com
 STRIP = [r'<pasted_content[^>]*>.*?</pasted_content[^>]*>', r'<[a-z-]+-annotation[^>]*>.*?</[a-z-]+-annotation>',
          r'<preview-annotation-context>.*?</preview-annotation-context>', r'<system-reminder>.*?</system-reminder>',
          r'<launch-selected-element>.*?</launch-selected-element>', r'<[a-z_-]+-context>.*?</[a-z_-]+-context>']
+HIST_PH = re.compile(r'\[(?:Pasted text|Image) #\d+[^\]]*\]')   # history.jsonl placeholders for pastes and images
+HIST_IMG = re.compile(r'\[Image #\d+')
 IMG_TXT = re.compile(r'^\[Image[: #].*?\]\s*$', re.S)
 LIMIT = re.compile(r"(hit your [\w\- ]+? limit|limit reached|usage limit)", re.I)
 LIMIT_KIND = (('spend', re.compile(r'spend', re.I)), ('week', re.compile(r'weekly', re.I)), ('5h', re.compile(r'session|\d+-hour|usage limit|limit reached', re.I)))
@@ -266,8 +268,51 @@ def main():
     src['events']['limit_hits'] = len(limits)
     for k in limits:  # limit_5h / limit_week / limit_spend: windows, not messages
         bump(src['events'], 'limit_' + k[0])
+    # history.jsonl: every prompt typed at the prompt box, kept after transcripts are cleaned up (30 days by default).
+    # Only sessions with no transcript prompts are added, so nothing is counted twice.
+    first_tx = min((p['t'] for p in src['prompts']), default=end)
+    hist_n, hstamps, hproj = 0, {}, {}
+    cfg = [r.parent for r in rts] + [d for d in ([Path(os.environ['CLAUDE_CONFIG_DIR'])] if os.environ.get('CLAUDE_CONFIG_DIR') else [])
+                                      + [HOME / '.claude', HOME / '.config' / 'claude'] if d.is_dir()]
+    for c in dict.fromkeys(x.resolve() for x in cfg):
+        h = c / 'history.jsonl'
+        if not h.is_file():
+            continue
+        try:
+            for line in read_text(h):
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                ts, txt, sid = parse_ts(d.get('timestamp')), (d.get('display') or '').strip(), d.get('sessionId')
+                if ts is None or not (start <= ts < end) or not txt or txt[0] in '/!#':
+                    continue   # slash commands, shell (!) and memory (#) lines are not prompts
+                if sid in prompted or (not sid and ts >= first_tx - 3600):
+                    continue   # its transcript was read
+                proj = project_key(d.get('project'))
+                sid = sid or f"h-{proj}-{int(ts // 86400)}"
+                key = (sid, round(ts))
+                if key in seen_p:
+                    continue
+                seen_p.add(key)
+                imgs = len(HIST_IMG.findall(txt))
+                f = features(HIST_PH.sub(' ', txt).strip(), images=imgs)
+                if d.get('pastedContents'):
+                    f['p'] = 1
+                src['prompts'].append(dict(t=round(ts, 1), s=sid, proj=proj, hist=1, **f))
+                hstamps.setdefault(sid, []).append(ts); hproj.setdefault(sid, proj); hist_n += 1
+        except OSError:
+            continue
+    for sid, st in hstamps.items():
+        src['sessions'].append(dict(s=sid, proj=hproj[sid], start=min(st), end=max(st), active=round(active_seconds(st)), sub=0))
+    if hist_n:
+        src['extra']['history_prompts'] = hist_n
+        src['notes'].append(f'{hist_n} Claude Code prompts came from history.jsonl (their transcripts were cleaned up): '
+                            'counts and times are exact, tokens and tool calls for them are not stored')
     # Desktop backfill: sessions whose CLI transcript is gone (30-day cleanup)
-    known = set(stamps)
+    known = set(stamps) | set(hstamps)
     back = [s for s in desktop_sessions(start, end) if not any(i in known for i in s['ids'] if i)]
     if back:
         src['extra']['desktop_backfill'] = dict(sessions=len(back), turns=sum(s['turns'] for s in back),
@@ -277,7 +322,7 @@ def main():
                                         active=None, sub=0, est_turns=s['turns'], backfill=1))
     first = min((p['t'] for p in src['prompts']), default=None)
     src['extra']['transcripts_from'] = first
-    if first and first - start > 45 * 86400:
+    if first and first - start > 45 * 86400 and not hist_n:
         src['notes'].append('Claude Code keeps transcripts ~30 days by default (cleanupPeriodDays). '
                             'Older months come only from Desktop session metadata, if any.')
     if bad_files:

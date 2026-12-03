@@ -18,7 +18,8 @@ DEV = Path(__file__).resolve().parent
 SCRIPTS = DEV.parent / 'skills' / 'ai-wrapped' / 'scripts'
 FIX = DEV / 'fixtures'
 CANARIES = ('CANARY', 'SECRET-SHOULD-NEVER-BE-READ', 'PRIVATE TITLE')
-MODES = {'solo-claude': 'solo', 'solo-codex': 'solo', 'duel': 'duel', 'squad': 'squad', 'extras-only': 'extras', 'empty': None}
+MODES = {'solo-claude': 'solo', 'solo-codex': 'solo', 'duel': 'duel', 'squad': 'squad', 'extras-only': 'extras', 'history-only': 'squad',
+         'empty': None}
 fails = 0
 
 
@@ -79,6 +80,8 @@ def main():
                 L = (S.get('limits') or {}).get('claude', {})
                 check(f"claude limit windows {L.get('5h')} (one per limit day, not per message)", L.get('5h', 0) == e['claude_limit_days'])
                 check(f"images counted {S['totals']['images']}", S['totals']['images'] > 0)
+            if name == 'history-only':
+                history_checks(work, e, by)
             if mode != 'extras':
                 check('streak + busiest computed', S['streak']['days'] > 0 and S['busiest'])
                 check('summary.md under 7 KB', (work / 'summary.md').stat().st_size <= 7168, (work / 'summary.md').stat().st_size)
@@ -160,6 +163,32 @@ def main():
     check('probe refuses auth.json', 'refused' in r.stdout)
     print(f"\n{'ALL PASS' if not fails else f'{fails} FAILED'}")
     sys.exit(1 if fails else 0)
+
+
+def history_checks(work, e, by):
+    """The fallback readers: exact prompt counts per tool, every session once, history prompts only where no log was read."""
+    rows = {t: json.loads((work / 'rows' / f'{t}.json').read_text()) for t in e['wanted_sessions']}
+    for tool, want in e['wanted_sessions'].items():
+        R = rows[tool]
+        n = sum(want.values())
+        check(f'{tool} prompts exactly {by.get(tool, 0)}/{n} (stats) and {len(R["prompts"])}/{n} (rows)', by.get(tool, 0) == n == len(R['prompts']))
+        ids = [s['s'] for s in R['sessions']]
+        check(f'{tool} sessions counted once: {len(ids)} rows, {len(set(ids))} distinct', len(ids) == len(set(ids)) == e['sessions'][tool])
+        got = {s: sum(1 for p in R['prompts'] if p['s'] == s) for s in set(ids) | {p['s'] for p in R['prompts']}}
+        check(f'{tool} prompts per session {got}', got == want, want)
+    for tool, n in e['history_prompts'].items():
+        R = rows[tool]
+        hist = [p for p in R['prompts'] if p.get('hist')]
+        logged = {s for s, k in e['wanted_sessions'][tool].items() if s.startswith(('cl-tx', 'cx-plain', 'cx-gz'))}
+        check(f"{tool} history prompts {len(hist)}/{n}, none for sessions with a log", len(hist) == n == (R['extra'] or {}).get('history_prompts')
+              and not any(p['s'] in logged for p in hist))
+    G = json.loads((work / 'rows' / 'gemini.json').read_text())
+    check('gemini logs.json prompts tagged hist', sum(1 for p in G['prompts'] if p.get('hist')) == e['wanted_sessions']['gemini']['gm-log1'] + e['wanted_sessions']['gemini']['gm-log2'])
+    O = rows['opencode']
+    check(f"opencode JSON storage: synthetic parts left out ({sum(p['w'] for p in O['prompts'])}/{e['opencode_words']} words), "
+          f"cost ${O['extra'].get('cost_usd')}, one sub-agent session",
+          sum(p['w'] for p in O['prompts']) == e['opencode_words'] and abs(O['extra'].get('cost_usd', 0) - e['opencode_cost']) < 1e-9
+          and [s['sub'] for s in sorted(O['sessions'], key=lambda s: s['s'])] == [1, 0] and sum(O['usage'][d][m][1] for d in O['usage'] for m in O['usage'][d]) == 300)
 
 
 def pricing_checks(year):

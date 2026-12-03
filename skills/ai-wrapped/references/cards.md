@@ -62,11 +62,11 @@ an example only if it fits this person's data exactly; twenty decks with the sam
   Copy: `headline` (optional), `kicker`. Drop any hit that could be personal (`drop` below) rather than reword it.
 - **`complicated`**: *It's complicated.* "No" openers, interrupts, rejected tool calls (`pushback`). Copy: `headline`,
   `sub`.
-- **`swear_curve`**: swears per 100 prompts by month, top 3 bleeped plus the total (`swears`,
+- **`swear_curve`**: how much they swear in everything they typed (agent prompts plus chat exports; `swears.in_chats`), per 100 prompts by month, top 3 bleeped plus the total (`swears`,
   `standout.swear_peak_month/per100`, and when the gap is real `standout.calmest_tool/angriest_tool`). Copy:
   `headline`; `sub` blames the tool, not the person ("It wasn't you. It was Codex."), only when that standout exists.
-  Off in `clean`.
-- **`clean_mouth`**: almost no swears, lots of please/thanks (`polite`, `swears.total`). Copy: `headline`.
+  Off in `clean`. Eligible from 10 swears; with few, roast the restraint ("Twelve swears. All in March.").
+- **`clean_mouth`**: under 10 swears, lots of please/thanks (`polite`, `swears.total`). Copy: `headline`.
 - **`tokens`**: total tokens, years to read, cache share (`tokens.total`, `read_years`, `books`, `cache_share`,
   `models[:3]`). Copy: `headline` with the reading-time comparison; the models are "them": "93% of it was them
   re-reading their own notes."

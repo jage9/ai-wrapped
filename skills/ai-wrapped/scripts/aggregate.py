@@ -29,7 +29,7 @@ MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'No
 WEEKDAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 WORD_BLOCK = {'bro', 'bruh', 'dude', 'whatever'}
 HIT_SKIP = {'hi', 'hello', 'hey', 'yes', 'no', 'ok', 'okay'}
-SCRATCH = {'(scratch)', '(home)', '(none)', '(cursor)', '(gemini)'}
+SCRATCH = {'(scratch)', '(home)', '(none)', '(cursor)', '(gemini)', '(codex)', '(opencode)'}
 WPM_READ, TOK_PER_WORD, HP_WORDS = 250, 1.33, 1_084_170
 # rough population baselines for the archetype: per-100-prompt rates a "typical" heavy user shows
 EMPTY = 'No AI history found on this machine — see references/remote.md'
@@ -203,14 +203,14 @@ def eligibility(S, n_months):
         'projects': None if len(S['projects']) >= 3 else f"{len(S['projects'])} project(s) with 10+ prompts, needs 3",
         'on_repeat': None if t['typed'] >= 200 and len(S['words']) >= 5 else 'under 200 typed prompts',
         'complicated': None if S['pushback']['no'] + S['pushback']['interrupts'] + S['pushback']['rejections'] >= 20 else 'under 20 no/interrupt/reject moments',
-        'swear_curve': None if S['swears']['total'] >= 25 else f"{S['swears']['total']} swears, needs 25",
-        'clean_mouth': None if S['swears']['total'] < 25 and t['typed'] >= 300 else 'has a swear curve instead' if S['swears']['total'] >= 25 else 'under 300 typed prompts',
+        'swear_curve': None if S['swears']['total'] >= 10 else f"{S['swears']['total']} swears, needs 10",
+        'clean_mouth': None if S['swears']['total'] < 10 and t['typed'] >= 200 else 'has a swear curve instead' if S['swears']['total'] >= 10 else 'under 200 typed prompts',
         'tokens': None if S['tokens']['total'] > 1e6 else 'no token counts on this machine',
         'archetype': None if S['habit_rank'] or t['typed'] >= 200 else 'not enough habits to read',
         'voice': None if v.get('dictations', 0) >= 50 else 'no dictation app history',
         'github': None if ex.get('github') else 'GitHub not included',
         'coauthors': None if g.get('ai_coauthored', 0) >= 5 else 'under 5 AI co-authored commits',
-        'moonlighting': None if S['topics'] and sum(1 for n in S['topics'].values() if n >= 10) >= 3 else 'needs 3 life themes with 10+ prompts (agent supplies --topics)',
+        'moonlighting': None if S['topics'] and sum(1 for n in S['topics'].values() if n >= 10) >= 3 else 'needs 3 life themes with 10+ prompts (write WORK/topics.json with this person\'s themes and rerun)',
         'local_models': None if ex.get('local_models') else 'no local models',
         'api_cost': (None if (S['cost']['total'] >= 100 and S['cost']['priced_share'] >= 0.6) else
                      f"only {S['cost']['priced_share']:.0%} of tokens have a known price" if S['cost']['total'] >= 100 else 'under $100 at API prices'),
@@ -237,7 +237,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--work', required=True)
     ap.add_argument('--year', type=int)
-    ap.add_argument('--topics', help='JSON {theme: [keywords...]} written by the agent')
+    ap.add_argument('--topics', help='JSON {theme: [keywords...]} (default: WORK/topics.json, else assets/topics.json)')
     ap.add_argument('--exclude', default='', help='comma-separated tool keys to leave out, on top of WORK/exclude.json')
     a = ap.parse_args()
     work = Path(a.work).expanduser()
@@ -353,7 +353,14 @@ def main():
         if p['bro']:
             bro_month[m] += 1; bro_tool[p['tool']] += len(p['bro'])
         polite += p['pol']; no_open += p['no']; qs += p['q']; one_word += int(p['w'] == 1)
+    # chat exports (ChatGPT, Claude.ai, Gemini): their swears count too, so the card covers everything you typed
+    chat_sw = chat_n = 0
+    chat_n_month, chat_sw_month = collections.Counter(), collections.Counter()
+    for app, v in ((src.get('chat') or {}).get('extra', {}).get('chat') or {}).items():
+        sw.update(v.get('swear_words') or {}); chat_sw += v.get('swears') or 0; chat_n += v.get('prompts') or 0
+        chat_sw_month.update(v.get('swear_months') or {}); chat_n_month.update(v.get('by_month') or {})
     nT = len(T) or 1
+    nTC = (len(T) + chat_n) or 1
     per100 = lambda x: round(100 * x / nT, 1)
 
     # ------------------------------------------------ projects
@@ -388,9 +395,12 @@ def main():
             scratch_words.update(v['words'])
 
     # ------------------------------------------------ topics (agent-supplied keywords, counted on content words)
-    topics = None
-    if a.topics:
-        spec = json.load(open(a.topics, encoding='utf-8'))
+    topics, starter = None, False
+    # the agent's own themes (WORK/topics.json, kept for every rerun), else a starter set of postable life themes
+    tfile = a.topics or next((f for f in (work / 'topics.json', Path(__file__).resolve().parent.parent / 'assets' / 'topics.json') if f.is_file()), None)
+    if tfile:
+        spec = json.load(open(tfile, encoding='utf-8'))
+        starter = Path(tfile).parent.name == 'assets'   # the starter set counts only chats with no project folder
         topics = {}
         for theme, kws in spec.items():
             kw = [k.lower() for k in kws]
@@ -398,6 +408,8 @@ def main():
             pairs = [tuple(k.split()) for k in kw if ' ' in k]
             n = 0
             for p in T:
+                if starter and p.get('proj') not in SCRATCH:
+                    continue
                 ks = p['k']
                 if single & set(ks) or any(any(ks[i:i + len(pr)] == list(pr) for i in range(len(ks))) for pr in pairs):
                     n += 1
@@ -622,9 +634,11 @@ def main():
         projects=projects[:16], more_project_keys=[pj['key'] for pj in projects[16:]],  # the deck draws 16 at most; check.py still guards every name
         side_quests=dict(prompts=side['prompts'], n=side['n']) if side['n'] else None, scratch=scratch,
         words=top(words, 12), first_words=top(first_w, 8), hits=[[k, v] for k, v in top(hits, 8) if v >= 3],  # a hit is a habit: one-offs never surface
-        swears=dict(total=sum(sw.values()), top=[[bleep(k), v] for k, v in sw.most_common(6)], per100=per100(sum(sw.values())),
+        swears=dict(total=sum(sw.values()), top=[[bleep(k), v] for k, v in sw.most_common(6)], per100=round(100 * sum(sw.values()) / nTC, 1),
+                    in_chats=chat_sw or None,
                     by_tool={t: round(100 * sw_tool[t] / max(1, n_tool[t]), 1) for t in tools},
-                    months=[[MON[int(m[5:]) - 1], round(100 * sw_month[m] / n_month[m], 1) if n_month[m] >= 30 else None, n_month[m]] for m in months]),
+                    months=[[MON[int(m[5:]) - 1], round(100 * (sw_month[m] + chat_sw_month[m]) / (n_month[m] + chat_n_month[m]), 1)
+                             if n_month[m] + chat_n_month[m] >= 30 else None, n_month[m] + chat_n_month[m]] for m in months]),
         bro=dict(said=sum(bro.values()), words=dict(bro), months=[[MON[int(m[5:]) - 1], round(100 * bro_month[m] / n_month[m], 1) if n_month[m] >= 30 else None] for m in months],
                  by_tool=dict(bro_tool)),
         pushback=dict(no=no_open, interrupts=ev['interrupts'], rejections=ev['rejections']),
@@ -670,7 +684,7 @@ def main():
     w(f"Agents: {fmt(calls_total)} tool calls {dict(cats.most_common(5))}, {subagents} sub-agents, asked you {S['agents']['asked_you']} questions, "
       f"+{fmt(S['agents']['lines_added'])}/-{fmt(S['agents']['lines_removed'])} lines, {S['agents']['commits']} commits, {S['agents']['ssh']} ssh, {S['agents']['limit_hits']} limit hits.")
     w(f"Top words: {', '.join(f'{k}×{v}' for k, v in S['words'][:8])} · hits: {', '.join(repr(k) + '×' + str(v) for k, v in S['hits'][:6])}")
-    w(f"Swears: {S['swears']['total']} ({S['swears']['per100']}/100) top {S['swears']['top'][:4]} by tool {S['swears']['by_tool']} · bro-words {dict(bro)} · please/thanks {polite} · no-openers {no_open} · interrupts {ev['interrupts']} · rejections {ev['rejections']}")
+    w(f"Swears: {S['swears']['total']}{' (%d of them in chat exports)' % S['swears']['in_chats'] if S['swears'].get('in_chats') else ''} ({S['swears']['per100']}/100) top {S['swears']['top'][:4]} by tool {S['swears']['by_tool']} · bro-words {dict(bro)} · please/thanks {polite} · no-openers {no_open} · interrupts {ev['interrupts']} · rejections {ev['rejections']}")
     w('Cards you can build: ' + ', '.join(S['eligible']))
     w('Skipped: ' + '; '.join(f'{k} ({r})' for k, r in S['skipped'].items() if 'instead' not in r))
     if limits:
@@ -708,7 +722,7 @@ def main():
     if cost:
         w(f'OpenCode recorded cost: ${cost}')
     if topics:
-        w(f'Topics counted: {topics}')
+        w(f"Topics counted{' (starter themes, no-folder chats only: write WORK/topics.json for theirs)' if starter else ''}: {topics}")
     if notes:
         w('Notes: ' + ' | '.join(sorted(set(notes))))
     w('')

@@ -1,0 +1,151 @@
+{
+ "fitness": [
+  "workout",
+  "workouts",
+  "gym",
+  "marathon",
+  "protein",
+  "calories",
+  "squat",
+  "deadlift",
+  "yoga",
+  "cardio"
+ ],
+ "food": [
+  "recipe",
+  "recipes",
+  "cook",
+  "cooking",
+  "dinner",
+  "lunch",
+  "breakfast",
+  "meals",
+  "bake",
+  "baking",
+  "restaurant",
+  "coffee",
+  "grocery"
+ ],
+ "travel": [
+  "trip",
+  "travel",
+  "flight",
+  "flights",
+  "hotel",
+  "itinerary",
+  "visa",
+  "airport",
+  "vacation",
+  "holiday",
+  "packing",
+  "airbnb",
+  "sightseeing",
+  "passport"
+ ],
+ "music": [
+  "songs",
+  "lyrics",
+  "playlist",
+  "guitar",
+  "piano",
+  "spotify",
+  "album",
+  "chords",
+  "concert"
+ ],
+ "learning": [
+  "course",
+  "exam",
+  "studying",
+  "homework",
+  "lecture",
+  "flashcards",
+  "spanish",
+  "french",
+  "japanese",
+  "german"
+ ],
+ "writing": [
+  "essay",
+  "blog",
+  "newsletter",
+  "poem",
+  "novel",
+  "caption",
+  "tweet",
+  "linkedin",
+  "proofread",
+  "proofread",
+  "paragraph"
+ ],
+ "career": [
+  "resume",
+  "interview",
+  "interviews",
+  "salary",
+  "recruiter",
+  "promotion"
+ ],
+ "home": [
+  "apartment",
+  "rent",
+  "furniture",
+  "garden",
+  "plants",
+  "diy",
+  "landlord",
+  "renovation",
+  "ikea"
+ ],
+ "shopping": [
+  "amazon",
+  "gift",
+  "gifts"
+ ],
+ "games": [
+  "gaming",
+  "minecraft",
+  "steam",
+  "chess",
+  "puzzle",
+  "dnd"
+ ],
+ "sports": [
+  "football",
+  "soccer",
+  "cricket",
+  "basketball",
+  "tennis",
+  "fantasy",
+  "nba",
+  "ipl",
+  "formula"
+ ],
+ "pets": [
+  "dog",
+  "dogs",
+  "cat",
+  "cats",
+  "puppy",
+  "kitten",
+  "vet",
+  "pets"
+ ],
+ "design": [
+  "figma",
+  "poster",
+  "photography",
+  "lightroom",
+  "camera"
+ ],
+ "events": [
+  "party",
+  "birthday",
+  "wedding",
+  "speech",
+  "toast",
+  "invite",
+  "invitation",
+  "anniversary"
+ ]
+}

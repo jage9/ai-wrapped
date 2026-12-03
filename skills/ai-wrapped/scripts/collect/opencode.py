@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from lib import HOME, active_seconds, add_usage, cli, columns, empty_source, features, log, parse_ts, project_key, ro, save, window  # noqa: E402
+from lib import HOME, active_seconds, add_usage, cli, columns, empty_source, features, log, parse_ts, project_key, read_text, ro, save, window  # noqa: E402
 
 
 def data_dir(name='opencode'):
@@ -21,17 +21,76 @@ def data_dir(name='opencode'):
     return base / name
 
 
+def _load(f):
+    try:
+        d = json.load(read_text(f))
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def legacy(storage, start, end, src, skip):
+    """Older installs (before v1.2): storage/session/**/<ses>.json, storage/message/<ses>/<msg>.json,
+    storage/part/<msg>/<part>.json. Sessions already in the SQLite file are skipped."""
+    n = 0
+    for f in glob.glob(str(storage / 'session' / '**' / '*.json'), recursive=True):
+        try:
+            n += _legacy_session(storage, f, start, end, src, skip)
+        except Exception:   # one odd file is skipped alone
+            continue
+    return n
+
+
+def _legacy_session(storage, f, start, end, src, skip):
+    """One session file -> 1 if it was read, else 0. An odd message is skipped alone."""
+    S = _load(f)
+    if not S or not str(S.get('id') or '').startswith('ses') or S['id'] in skip:
+        return 0
+    ts = parse_ts((S.get('time') or {}).get('created') if isinstance(S.get('time'), dict) else None)
+    if ts is None or not (start <= ts < end):
+        return 0
+    sid, proj, sub, stamps = S['id'], project_key(S.get('directory')), int(bool(S.get('parentID'))), [ts]
+    for mf in glob.glob(str(storage / 'message' / sid / '*.json')):
+        try:
+            M = _load(mf)
+            if not M:
+                continue
+            mt = parse_ts((M.get('time') or {}).get('created'))
+            if mt is None or not (start <= mt < end):
+                continue
+            stamps.append(mt)
+            if M.get('role') == 'assistant':
+                t = M.get('tokens') or {}
+                c = t.get('cache') or {}
+                add_usage(src, mt, M.get('modelID'), t.get('input'), (t.get('output') or 0) + (t.get('reasoning') or 0),
+                          c.get('read'), c.get('write'))
+                src['extra']['cost_usd'] = src['extra'].get('cost_usd', 0) + float(M.get('cost') or 0)
+            elif M.get('role') == 'user' and not sub and M.get('id'):
+                parts = map(_load, glob.glob(str(storage / 'part' / str(M['id']) / '*.json')))
+                txt = '\n'.join((P.get('text') or '') for P in parts if P and P.get('type') == 'text' and not P.get('synthetic')).strip()
+                if txt:
+                    src['prompts'].append(dict(t=round(mt, 1), s=sid, proj=proj, **features(txt)))
+        except Exception:
+            continue
+    src['sessions'].append(dict(s=sid, proj=proj, start=min(stamps), end=max(stamps), active=round(active_seconds(stamps)), sub=sub))
+    return 1
+
+
 def main(tool='opencode', label='OpenCode'):
     """Also reads forks that keep OpenCode's schema (Kilo: collect/kilo.py calls main('kilo', 'Kilo'))."""
     a = cli()
     start, end = window(a.year)
     src = empty_source(tool, label)
     db = data_dir(tool) / f'{tool}.db'
+    storage = data_dir(tool) / 'storage'
     if not db.exists():
-        if (data_dir(tool) / 'storage').is_dir():
-            src['notes'].append('legacy OpenCode JSON storage found; only the SQLite format (v1.2+) is read')
-        save(a.work, tool, src)
-        log(f'{tool}: not found')
+        n = legacy(storage, start, end, src, set()) if storage.is_dir() else 0
+        if n:
+            src['extra']['cost_usd'] = round(src['extra'].get('cost_usd', 0), 2)
+            src['notes'].append(f'{n} {label} sessions read from the older JSON storage')
+        src['found'] = bool(n)
+        p = save(a.work, tool, src)
+        log(f'{tool}: {len(src["prompts"])} prompts, {n} sessions (JSON storage)' if n else f'{tool}: not found')
         return
     con = ro(db)
     scols = columns(con, 'session')
@@ -92,6 +151,12 @@ def main(tool='opencode', label='OpenCode'):
     src['events']['lines_added'] = sum(int(v.get('summary_additions') or 0) for v in sess.values())
     src['events']['lines_removed'] = sum(int(v.get('summary_deletions') or 0) for v in sess.values())
     src['extra']['cost_usd'] = round(cost, 2)
+    if storage.is_dir():   # sessions from before the move to SQLite that were never migrated
+        n = legacy(storage, start, end, src, {r[0] for r in con.execute('select id from session')})
+        if n:
+            src['extra']['cost_usd'] = round(src['extra']['cost_usd'], 2)
+            src['notes'].append(f'{n} older {label} sessions read from JSON storage')
+            sess.update({x['s']: {} for x in src['sessions'][-n:]})
     src['found'] = bool(sess)
     p = save(a.work, tool, src)
     log(f'{tool}: {len(src["prompts"])} prompts, {len(sess)} sessions, ${cost:.2f} -> {p}')

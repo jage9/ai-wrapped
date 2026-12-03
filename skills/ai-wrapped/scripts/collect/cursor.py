@@ -3,7 +3,8 @@
 
 Sources:
 - IDE: <User>/globalStorage/state.vscdb, table cursorDiskKV: composerData:<id> (createdAt, lastUpdatedAt) and
-  bubbleId:<composer>:<bubble> (type 1 = you, text, createdAt). Tokens are mostly not stored locally.
+  bubbleId:<composer>:<bubble> (type 1 = you, text, createdAt); older versions keep the messages inline in
+  composerData.conversation. A message with no time of its own takes its conversation's. No local token counts.
 - CLI: ~/.cursor/projects/*/agent-transcripts/**/*.jsonl (role/content lines).
 If the schema has moved, run scripts/probe.py on the file and adapt; never guess numbers.
 """
@@ -42,29 +43,48 @@ def main():
     if db.exists():
         try:
             con = ro(db)
-            comp = {}
+            comp, seen_b, old = {}, set(), set()
+
+            def add(cid, bid, j, fallback):
+                """One bubble (a message). type 1 = you. Its own time, else the conversation's."""
+                ts = parse_ts(j.get('createdAt') or (j.get('timingInfo') or {}).get('clientStartTime')) or fallback
+                if ts is None or not (start <= ts < end) or (cid, bid) in seen_b:
+                    return
+                seen_b.add((cid, bid))
+                stamps.setdefault(cid, []).append(ts)
+                txt = j.get('text') or ''
+                if j.get('type') == 1 and txt.strip():
+                    src['prompts'].append(dict(t=round(ts, 1), s=cid, proj='(cursor)', **features(txt)))
+
             for k, v in con.execute("select key, value from cursorDiskKV where key like 'composerData:%'"):
                 try:
                     j = json.loads(v)
                 except (TypeError, ValueError):
                     continue
-                ts = parse_ts(j.get('createdAt'))
-                if ts and start <= ts < end:
-                    comp[k.split(':', 1)[1]] = ts
+                if not isinstance(j, dict):
+                    continue
+                cid = k.split(':', 1)[1]
+                ts = parse_ts(j.get('createdAt')) or parse_ts(j.get('lastUpdatedAt'))
+                comp[cid] = ts
+                last = parse_ts(j.get('lastUpdatedAt')) or ts
+                if last is not None and last < start:
+                    old.add(cid)
+                for i, b in enumerate(j.get('conversation') or []):   # older versions keep the messages inline
+                    if isinstance(b, dict):
+                        add(cid, b.get('bubbleId') or i, b, ts)
             for k, v in con.execute("select key, value from cursorDiskKV where key like 'bubbleId:%'"):
                 parts = k.split(':')
-                if len(parts) < 3 or parts[1] not in comp:
+                if len(parts) < 3 or parts[1] in old:   # a conversation untouched this year: don't parse its messages
                     continue
                 try:
                     j = json.loads(v)
                 except (TypeError, ValueError):
                     continue
-                ts = parse_ts(j.get('createdAt')) or comp[parts[1]]
-                stamps.setdefault(parts[1], []).append(ts)
-                if j.get('type') == 1 and (j.get('text') or '').strip():
-                    src['prompts'].append(dict(t=round(ts, 1), s=parts[1], proj='(cursor)', **features(j['text'])))
+                if isinstance(j, dict):
+                    add(parts[1], parts[2], j, comp.get(parts[1]))
             for cid, ts in comp.items():
-                stamps.setdefault(cid, []).append(ts)
+                if cid in stamps and ts and start <= ts < end:
+                    stamps[cid].append(ts)
         except Exception as e:
             src['notes'].append(f'Cursor state DB unreadable ({type(e).__name__}); run probe.py on it and adapt')
     for f in glob.glob(str(HOME / '.cursor' / 'projects' / '*' / 'agent-transcripts' / '**' / '*.jsonl'), recursive=True):

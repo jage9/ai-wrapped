@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from lib import denied, empty_source, features, log, parse_ts, read_text, save, window  # noqa: E402
+from lib import denied, empty_source, features, log, parse_ts, read_text, save, swear_root, window  # noqa: E402
 
 
 def load_json(path):
@@ -88,7 +88,8 @@ def main():
                     src['notes'].append(f'{Path(name).name}: not a recognised export')
                     continue
                 o = out.setdefault(kind, dict(prompts=0, words=0, conversations=set(), months=collections.Counter(), hours=[0] * 24,
-                                              days=set(), swears=0, polite=0, questions=0))
+                                              days=set(), swears=0, polite=0, questions=0,
+                                              swear_words=collections.Counter(), swear_months=collections.Counter()))
                 for ts, txt, cid in prompts_of(kind, data):
                     if not ts or not (start <= ts < end) or not txt.strip():
                         continue
@@ -96,6 +97,8 @@ def main():
                     d = datetime.datetime.fromtimestamp(ts)
                     o['prompts'] += 1; o['words'] += ft['w']; o['months'][d.strftime('%Y-%m')] += 1; o['hours'][d.hour] += 1
                     o['days'].add(d.date()); o['swears'] += len(ft['sw']); o['polite'] += ft['pol']; o['questions'] += ft['q']
+                    for w in ft['sw']:   # roots and months only, so the swear card covers chats too
+                        o['swear_words'][swear_root(w)] += 1; o['swear_months'][d.strftime('%Y-%m')] += 1
                     if cid:
                         o['conversations'].add(cid)
         except (OSError, ValueError, PermissionError, zipfile.BadZipFile) as e:
@@ -105,7 +108,8 @@ def main():
         if o['prompts']:
             res[kind] = dict(prompts=o['prompts'], words=o['words'], conversations=len(o['conversations']) or None, days=len(o['days']),
                              by_month=dict(sorted(o['months'].items())), peak_hour=max(range(24), key=lambda h: o['hours'][h]),
-                             swears=o['swears'], polite=o['polite'], questions=o['questions'])
+                             swears=o['swears'], polite=o['polite'], questions=o['questions'],
+                             swear_words=dict(o['swear_words']), swear_months=dict(o['swear_months']))
     src['extra']['chat'] = res
     src['found'] = bool(res)
     p = save(a.work, 'chat', src)

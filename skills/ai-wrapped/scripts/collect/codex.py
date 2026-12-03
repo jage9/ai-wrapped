@@ -293,15 +293,45 @@ def main():
         st = thread_stamps.get(t) or []
         if t in prompted and st:
             src['sessions'].append(dict(s=t, proj=thread_proj.get(t), start=min(st), end=max(st), active=round(active_seconds(st)), sub=0))
-    # DB-only fallback: threads with no readable rollout
-    covered = {s['s'] for s in src['sessions']} | seen_threads  # exec / sub-agent rollouts were read and left out on purpose
-    missing = {k: v for k, v in db_threads.items() if k not in covered and not v['sub'] and not v['exec']}
+    # history.jsonl: every prompt typed into Codex (session_id, ts, text), kept even when a rollout is gone or unreadable
+    hist_n, hstamps = 0, {}
+    try:
+        fh = read_text(C / 'history.jsonl') if (C / 'history.jsonl').is_file() else []
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict):
+                continue
+            sid, ts, txt = d.get('session_id'), parse_ts(d.get('ts')), (d.get('text') or '').strip()
+            if not sid or ts is None or not (start <= ts < end) or not txt or txt.startswith('/') or sid in prompted or sid in seen_threads:
+                continue
+            v = db_threads.get(sid) or {}
+            if v.get('sub') or v.get('exec'):
+                continue
+            src['prompts'].append(dict(t=round(ts, 1), s=sid, proj=v.get('proj') or '(codex)', hist=1, **features(txt)))
+            hstamps.setdefault(sid, []).append(ts); hist_n += 1
+    except OSError:
+        pass
+    for sid, st in hstamps.items():
+        src['sessions'].append(dict(s=sid, proj=(db_threads.get(sid) or {}).get('proj') or '(codex)', start=min(st),
+                                    end=max(st), active=round(active_seconds(st)), sub=0))
+    if hist_n:
+        src['extra']['history_prompts'] = hist_n
+        src['notes'].append(f'{hist_n} Codex prompts came from history.jsonl (their session logs were missing or unreadable)')
+    # DB-only fallback: threads with no readable rollout. Tokens for every such thread (history may have their prompts,
+    # never their tokens); a session only for those history didn't already add.
+    covered = {x['s'] for x in src['sessions']} | seen_threads  # exec / sub-agent rollouts were read and left out on purpose
+    unread = {k: v for k, v in db_threads.items() if k not in seen_threads and not v['sub'] and not v['exec']}
+    missing = {k: v for k, v in unread.items() if k not in covered}
     if missing:
         src['extra']['db_only_threads'] = len(missing)
         for k, v in missing.items():
             src['sessions'].append(dict(s=k, proj=v['proj'], start=v['ts'], end=v['end'] or v['ts'], active=None, sub=0, backfill=1))
-            if not usage_turns:
-                add_usage(src, v['ts'], v['model'], v['tokens'], 0, 0, 0, unsplit=True)  # a thread total: no input/output split
+    if not usage_turns:
+        for v in unread.values():
+            add_usage(src, v['ts'], v['model'], v['tokens'], 0, 0, 0, unsplit=True)  # a thread total: no input/output split
     src['events'].setdefault('subagent_threads', sum(1 for v in db_threads.values() if v['sub']))
     # side stores (counts only)
     imgs = [f for f in glob.glob(str(C / 'generated_images' / '**' / '*.png'), recursive=True) if start <= os.path.getmtime(f) < end]

@@ -118,10 +118,38 @@ def main():
                     src['tools'][n] = src['tools'].get(n, 0) + 1
         if st and any(p['s'] == sid for p in src['prompts'][-50:]):
             src['sessions'].append(dict(s=sid, proj=proj, start=min(st), end=max(st), active=round(active_seconds(st)), sub=0))
+    # logs.json (one per project folder): your messages, kept after chat files are cleaned up
+    have = {p['s'] for p in src['prompts']}
+    hist_n, hstamps, hproj = 0, {}, {}
+    for f in glob.glob(str(root / '*' / 'logs.json')):
+        if os.path.getmtime(f) < start:
+            continue
+        slug = Path(f).parts[-2]
+        proj = names.get(slug, slug if len(slug) < 40 else '(gemini)')
+        try:
+            L = json.load(read_text(f))
+        except (OSError, ValueError):
+            continue
+        for m in L if isinstance(L, list) else []:
+            if not isinstance(m, dict) or m.get('type') != 'user':
+                continue
+            ts, sid, txt = parse_ts(m.get('timestamp')), m.get('sessionId'), text_of(m.get('message'))
+            if ts is None or not (start <= ts < end) or not sid or sid in have or not txt.strip() or txt.strip().startswith('/'):
+                continue
+            k = (sid, m.get('messageId'), ts)
+            if k in seen:
+                continue
+            seen.add(k)
+            src['prompts'].append(dict(t=round(ts, 1), s=sid, proj=proj, hist=1, **features(txt)))
+            hstamps.setdefault(sid, []).append(ts); hproj.setdefault(sid, proj); hist_n += 1
+    for sid, st in hstamps.items():
+        src['sessions'].append(dict(s=sid, proj=hproj[sid], start=min(st), end=max(st), active=round(active_seconds(st)), sub=0))
+    if hist_n:
+        src['notes'].append(f'{hist_n} Gemini CLI prompts came from logs.json (their chat files were cleaned up)')
     if files:
         src['notes'].append('Gemini CLI keeps sessions ~30 days by default (general.sessionRetention).')
     src['found'] = bool(src['prompts'])
-    p = save(a.work, 'gemini', src)
+    p = save(a.work, 'gemini', src)  # logs.json alone also counts as found
     log(f'gemini: {len(src["prompts"])} prompts from {len(files)} files -> {p}')
 
 

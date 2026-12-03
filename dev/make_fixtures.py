@@ -9,6 +9,8 @@ Homes:
   duel          Claude + Codex, Codex leads early, Claude takes over later
   squad         Claude + Codex + Gemini CLI + OpenCode + voice + local models + a git repo with AI co-authors
   extras-only   voice + local models, no coding agent
+  history-only  the fallback readers: Claude/Codex history.jsonl, Gemini logs.json, Cursor inline + time-less bubbles,
+                OpenCode/Kilo legacy JSON storage, a gzipped Codex rollout; each with a session that must not count twice
   empty         nothing
 """
 import argparse
@@ -196,8 +198,8 @@ def gemini(home, rng, dlist):
     return n
 
 
-def opencode(home, rng, dlist):
-    db = home / '.local' / 'share' / 'opencode' / 'opencode.db'
+def opencode(home, rng, dlist, tool='opencode'):
+    db = home / '.local' / 'share' / tool / f'{tool}.db'
     db.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db)
     con.execute('create table session (id text, parent_id text, directory text, time_created integer, time_updated integer, model text, cost real, '
@@ -344,6 +346,197 @@ def git_repo(home, rng, dlist):
     return n
 
 
+def history_only(home, rng, Y):
+    """Fallback readers, each next to a source that must win so nothing is counted twice. Returns the expected counts,
+    worked out by construction (not by running a collector)."""
+    import gzip
+    yday = datetime.date.today() - datetime.timedelta(days=1)
+    base = min(datetime.date(Y, 6, 1), yday - datetime.timedelta(days=10))
+    base = max(base, datetime.date(Y, 1, 1))
+
+    def T(k, h, m=0):  # day base+k at h:m local -> epoch seconds (clamped to yesterday; hours keep the order)
+        d = min(base + datetime.timedelta(days=k), yday)
+        return datetime.datetime(d.year, d.month, d.day, h, m).timestamp()
+    old = datetime.datetime(Y - 1, 12, 1, 12).timestamp()  # last year: always skipped
+    P = lambda proj: prompt(rng, proj, 0)
+    jl = lambda f, rows: f.write_text('\n'.join(json.dumps(x) for x in rows) + '\n')
+    E = dict(sessions={}, history_prompts={}, wanted_sessions={})
+
+    # ---- Claude: one transcript session (also in history), history-only sessions, sessionless lines, slash commands
+    cwd = home / 'Projects' / 'moonbase'
+    folder = home / '.claude' / 'projects' / ('-' + str(cwd).strip('/').replace('/', '-').replace('.', '-'))
+    folder.mkdir(parents=True)
+    tx = [(T(5, 12, i * 5), P('moonbase')) for i in range(2)]
+    lines = []
+    for i, (t, txt) in enumerate(tx):
+        lines.append(dict(type='user', timestamp=iso(t), sessionId='cl-tx', uuid=f'cl-tx-u{i}', cwd=str(cwd), userType='external',
+                          message=dict(role='user', content=txt)))
+        lines.append(dict(type='assistant', timestamp=iso(t + 30), sessionId='cl-tx', uuid=f'cl-tx-a{i}', cwd=str(cwd), requestId=f'req_{i}',
+                          message=dict(id=f'msg_{i}', model='claude-opus-5-5', role='assistant', content=[dict(type='text', text='ok')],
+                                       usage=dict(input_tokens=10, output_tokens=200, cache_read_input_tokens=1000, cache_creation_input_tokens=0))))
+    jl(folder / 'cl-tx.jsonl', lines)
+    rp = str(home / 'Projects' / 'recipe-box')
+    H = lambda t, txt, sid, proj=rp, **kw: dict(display=txt, pastedContents=kw.get('paste', {}), timestamp=int(t * 1000), project=proj,
+                                                **({'sessionId': sid} if sid else {}))
+    hist = [H(t, txt, 'cl-tx', str(cwd)) for t, txt in tx]                                  # transcript was read: skip
+    hist.append(H(T(5, 12, 20), '/compact', 'cl-tx', str(cwd)))
+    hist.append(H(T(0, 10), P('recipe-box'), None))                                          # sessionless, before the transcripts: count
+    hist += [H(T(1, 9, i * 3), P('recipe-box'), 'cl-h1', paste={'1': dict(id=1, type='text', content='PASTED CANARY text')} if i == 0 else {})
+             for i in range(3)]
+    hist.append(H(T(1, 9, 30), '/clear', 'cl-h1'))                                           # slash command: skip
+    hist.append(H(T(1, 9, 31), '   ', 'cl-h1'))                                              # nothing typed: skip
+    h2 = [H(T(2, 20, i * 4), P('recipe-box'), 'cl-h2') for i in range(2)]
+    hist += h2 + [dict(h2[0])]                                                              # the same line twice: count once
+    hist.append(H(T(6, 15), P('recipe-box'), None))                                          # sessionless, after transcripts began: skip
+    hist.append(H(old, P('recipe-box'), 'cl-old'))                                           # last year: skip
+    jl(home / '.claude' / 'history.jsonl', hist)
+    nosid = f"h-recipe-box-{int(T(0, 10) // 86400)}"
+    E['claude'] = 2 + 1 + 3 + 2
+    E['history_prompts']['claude'] = 6
+    E['wanted_sessions']['claude'] = {'cl-tx': 2, 'cl-h1': 3, 'cl-h2': 2, nosid: 1}
+
+    # ---- Codex: a plain and a gzipped rollout (both also in history), a history-only thread, a sub-agent thread
+    C = home / '.codex'
+    def rollout(tid, k, n, gz=False):
+        t = T(k, 11)
+        cwd = str(home / 'Projects' / 'tiny-ledger')
+        L = [dict(type='session_meta', timestamp=iso(t), payload=dict(id=tid, source='cli', originator='codex_cli_rs', cwd=cwd))]
+        said = []
+        for i in range(n):
+            t += 300
+            turn = f'{tid}-turn-{i}'
+            txt = P('tiny-ledger')
+            said.append((t, txt))
+            L.append(dict(type='turn_context', timestamp=iso(t), payload=dict(turn_id=turn, model='gpt-5.5', cwd=cwd)))
+            L.append(dict(type='event_msg', timestamp=iso(t), payload=dict(type='task_started', turn_id=turn)))
+            L.append(dict(type='event_msg', timestamp=iso(t), payload=dict(type='item_completed', turn_id=turn,
+                                                                              item=dict(type='UserMessage', id=f'{turn}-u', content=[dict(type='text', text=txt)]))))
+            L.append(dict(type='event_msg', timestamp=iso(t + 60), payload=dict(type='task_complete', turn_id=turn, duration_ms=60000)))
+        d = datetime.date.fromtimestamp(t)
+        folder = C / 'sessions' / f'{d.year}' / f'{d.month:02d}' / f'{d.day:02d}'
+        folder.mkdir(parents=True, exist_ok=True)
+        f = folder / f'rollout-{d.isoformat()}T11-00-00-{tid}.jsonl'
+        body = '\n'.join(json.dumps(x) for x in L) + '\n'
+        if gz:
+            with gzip.open(str(f) + '.gz', 'wt') as fh:
+                fh.write(body)
+        else:
+            f.write_text(body)
+        return said
+    r1, r2 = rollout('cx-plain', 3, 2), rollout('cx-gz', 4, 3, gz=True)
+    ch = [dict(session_id=sid, ts=int(t), text=txt) for sid, said in (('cx-plain', r1), ('cx-gz', r2)) for t, txt in said]  # rollouts won: skip
+    ch += [dict(session_id='cx-hist', ts=int(T(1, 14, i * 2)), text=P('tiny-ledger')) for i in range(3)]
+    ch.append(dict(session_id='cx-hist', ts=int(T(1, 14, 30)), text='/status'))                # slash command: skip
+    ch.append(dict(session_id='cx-sub', ts=int(T(1, 15)), text=P('tiny-ledger')))               # a sub-agent thread: skip
+    ch.append(dict(session_id='cx-old', ts=int(old), text=P('tiny-ledger')))                     # last year: skip
+    jl(C / 'history.jsonl', ch)
+    con = sqlite3.connect(C / 'state_5.sqlite')
+    con.execute('create table threads (id text primary key, created_at integer, model text, tokens_used integer, source text, cwd text, '
+                'first_user_message text, agent_role text, updated_at integer)')
+    for tid, k, role in (('cx-plain', 3, None), ('cx-gz', 4, None), ('cx-hist', 1, None), ('cx-sub', 1, 'explorer')):
+        con.execute('insert into threads values (?,?,?,?,?,?,?,?,?)', (tid, int(T(k, 11)), 'gpt-5.5', 5000, 'cli', str(home / 'Projects' / 'tiny-ledger'),
+                                                                     'SECRET-SHOULD-NEVER-BE-READ', role, int(T(k, 12))))
+    con.execute('create table thread_spawn_edges (parent_thread_id text, child_thread_id text)')
+    con.execute("insert into thread_spawn_edges values ('cx-hist', 'cx-sub')")
+    con.commit(); con.close()
+    (C / 'auth.json').write_text('{"tokens": "FAKE-CANARY-DO-NOT-READ"}')
+    E['codex'] = 2 + 3 + 3
+    E['history_prompts']['codex'] = 3
+    E['wanted_sessions']['codex'] = {'cx-plain': 2, 'cx-gz': 3, 'cx-hist': 3}
+
+    # ---- Gemini CLI: one chat file (its session also in logs.json), and sessions known only from logs.json
+    G = home / '.gemini' / 'tmp'
+    (G / 'pixel-zine' / 'chats').mkdir(parents=True)
+    g0 = [(T(2, 10, i * 2), P('pixel-zine')) for i in range(2)]
+    msgs = []
+    for i, (t, txt) in enumerate(g0):
+        msgs.append(dict(id=f'u{i}', type='user', timestamp=iso(t), content=txt))
+        msgs.append(dict(id=f'g{i}', type='gemini', timestamp=iso(t + 20), model='gemini-3-pro', content='ok', tokens=dict(input=900, output=90, cached=0)))
+    (G / 'pixel-zine' / 'chats' / 'session-chat.json').write_text(json.dumps(dict(sessionId='gm-chat', messages=msgs)))
+    LG = lambda sid, i, t, txt, typ='user': dict(sessionId=sid, messageId=i, type=typ, message=txt, timestamp=iso(t))
+    logs = [LG('gm-chat', i, t, txt) for i, (t, txt) in enumerate(g0)]                         # chat file won: skip
+    logs += [LG('gm-log1', i, T(3, 18, i * 3), P('pixel-zine')) for i in range(3)]
+    logs.append(dict(logs[-1]))                                                                # the same entry twice: count once
+    logs.append(LG('gm-log1', 9, T(3, 18, 30), '/stats'))                                      # slash command: skip
+    logs.append(LG('gm-log1', 10, T(3, 18, 31), 'CANARY not a user message', typ='gemini'))   # not yours: skip
+    logs.append(LG('gm-old', 0, old, P('pixel-zine')))                                         # last year: skip
+    (G / 'pixel-zine' / 'logs.json').write_text(json.dumps(logs))
+    (G / 'garden-bot').mkdir(parents=True)                                                    # a project with no chats folder at all
+    (G / 'garden-bot' / 'logs.json').write_text(json.dumps([LG('gm-log2', i, T(4, 8, i * 5), P('garden-bot')) for i in range(2)]))
+    E['gemini'] = 2 + 3 + 2
+    E['wanted_sessions']['gemini'] = {'gm-chat': 2, 'gm-log1': 3, 'gm-log2': 2}
+
+    # ---- Cursor: an older composer with the messages inline, a composer with only lastUpdatedAt, bubbles with no time
+    def cursor_db(db):
+        db.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(db)
+        con.execute('create table cursorDiskKV (key text unique on conflict replace, value blob)')
+        kv = lambda k, v: con.execute('insert into cursorDiskKV values (?,?)', (k, json.dumps(v)))
+        kv('composerData:cu-inline', dict(composerId='cu-inline', name='PRIVATE TITLE', createdAt=int(T(2, 14) * 1000), conversation=[
+            dict(bubbleId='b1', type=1, text=P('pixel-zine')), dict(bubbleId='b2', type=2, text='sure'),
+            dict(bubbleId='b3', type=1, text=P('pixel-zine')), dict(bubbleId='b4', type=1, text='   ')]))
+        kv('bubbleId:cu-inline:b1', dict(type=1, text=P('pixel-zine')))                         # same bubble as inline b1: count once
+        kv('composerData:cu-updated', dict(composerId='cu-updated', name='PRIVATE TITLE', lastUpdatedAt=int(T(3, 16) * 1000)))
+        kv('bubbleId:cu-updated:x1', dict(type=1, text=P('pixel-zine')))                       # no createdAt: the composer's time
+        kv('bubbleId:cu-updated:x2', dict(type=1, text=P('pixel-zine'), createdAt=iso(T(3, 16, 10))))
+        kv('bubbleId:cu-updated:x3', dict(type=2, text='done'))
+        kv('composerData:cu-old', dict(composerId='cu-old', createdAt=int(old * 1000)))
+        kv('bubbleId:cu-old:y1', dict(type=1, text=P('pixel-zine')))                            # last year's composer: skip
+        kv('bubbleId:cu-orphan:z1', dict(type=1, text=P('pixel-zine')))                         # no time and no composer: skip
+        con.commit(); con.close()
+    cursor_db(home / 'Library' / 'Application Support' / 'Cursor' / 'User' / 'globalStorage' / 'state.vscdb')  # macOS
+    cursor_db(home / '.config' / 'Cursor' / 'User' / 'globalStorage' / 'state.vscdb')                          # Linux
+    E['cursor'] = 2 + 2
+    E['wanted_sessions']['cursor'] = {'cu-inline': 2, 'cu-updated': 2}
+
+    # ---- OpenCode (JSON storage only, no opencode.db) and Kilo (a kilo.db plus storage it never migrated)
+    def legacy(tool, sessions):
+        S = home / '.local' / 'share' / tool / 'storage'
+        words = 0
+        for sid, k, parent, msgs in sessions:
+            f = S / 'session' / 'proj0123abcd' / f'{sid}.json'
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(dict(id=sid, title='PRIVATE TITLE', directory=str(home / 'Projects' / 'garden-bot'),
+                                         time=dict(created=int(T(k, 9) * 1000), updated=int(T(k, 10) * 1000)), **({'parentID': parent} if parent else {}))))
+            for j, (role, parts) in enumerate(msgs):
+                mid = f'msg_{sid}_{j}'
+                m = S / 'message' / sid / f'{mid}.json'
+                m.parent.mkdir(parents=True, exist_ok=True)
+                body = dict(id=mid, sessionID=sid, role=role, time=dict(created=int(T(k, 9, j * 4) * 1000)))
+                if role == 'assistant':
+                    body.update(modelID='kimi-k3', cost=0.05, tokens=dict(input=900, output=120, reasoning=30, cache=dict(read=4000, write=0)))
+                m.write_text(json.dumps(body))
+                for q, (txt, syn) in enumerate(parts):
+                    pf = S / 'part' / mid / f'prt_{q}.json'
+                    pf.parent.mkdir(parents=True, exist_ok=True)
+                    pf.write_text(json.dumps(dict(id=f'prt_{q}', messageID=mid, type='text', text=txt, **({'synthetic': True} if syn else {}))))
+                    if role == 'user' and not syn and not parent:
+                        words += len(txt.split())
+        return words
+    syn = ('Called the Read tool with the following input SYNTHETIC filler words here', True)
+    E['opencode_words'] = legacy('opencode', [
+        ('ses_oc_main', 5, None, [('user', [(P('garden-bot'), False), syn]), ('assistant', []), ('user', [(P('garden-bot'), False)]),
+                                   ('user', [syn])]),                                           # synthetic text only: not a prompt
+        ('ses_oc_child', 5, 'ses_oc_main', [('user', [(P('garden-bot'), False)]), ('assistant', [])]),   # sub-agent: no prompts
+    ])
+    o = home / '.local' / 'share' / 'opencode' / 'storage' / 'session' / 'proj0123abcd' / 'ses_oc_old.json'
+    o.write_text(json.dumps(dict(id='ses_oc_old', directory=str(home), time=dict(created=int(old * 1000)))))   # last year: skip
+    E['opencode'] = 2
+    E['opencode_cost'] = 0.10
+    E['wanted_sessions']['opencode'] = {'ses_oc_main': 2, 'ses_oc_child': 0}
+    E['kilo_db'] = opencode(home, rng, [base], tool='kilo')
+    con = sqlite3.connect(home / '.local' / 'share' / 'kilo' / 'kilo.db')
+    kdb = con.execute('select id from session').fetchone()[0]
+    con.close()
+    legacy('kilo', [(kdb, 5, None, [('user', [(P('garden-bot'), False)])]),                  # already in kilo.db: skip
+                    ('ses_kilo_json', 6, None, [('user', [(P('garden-bot'), False)]), ('user', [(P('garden-bot'), False)])])])
+    E['kilo'] = E['kilo_db'] + 2
+    E['wanted_sessions']['kilo'] = {kdb: E['kilo_db'], 'ses_kilo_json': 2}
+    for t, w in E['wanted_sessions'].items():
+        E['sessions'][t] = len(w)
+    return E
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=str(Path(__file__).resolve().parent / 'fixtures'))
@@ -355,7 +548,7 @@ def main():
     today = datetime.date.today()
     last30 = (today - datetime.timedelta(days=30)) if today.year == Y else datetime.date(Y, 12, 1)
     expect = {}
-    for name in ['solo-claude', 'solo-codex', 'duel', 'squad', 'extras-only', 'empty']:
+    for name in ['solo-claude', 'solo-codex', 'duel', 'squad', 'extras-only', 'history-only', 'empty']:
         home = out / name
         home.mkdir(parents=True)
         rng = random.Random(name)
@@ -381,6 +574,8 @@ def main():
             e['voice'] = voice(home, rng, days(Y, (5, 1), (12, 31), rng, 0.6))
             local_models(home)
             e['chat'] = chat_exports(home, rng, days(Y, (1, 1), (12, 31), rng, 0.3))
+        elif name == 'history-only':
+            e.update(history_only(home, rng, Y))
         expect[name] = e
     (out / 'expect.json').write_text(json.dumps(expect, indent=1))
     print(json.dumps(expect))

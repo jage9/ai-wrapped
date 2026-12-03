@@ -139,16 +139,17 @@ What each question decides:
    real names (tidied: "recipe-box" → "Recipe Box"). A user who already asked for real names has answered this.
 5. **Only when it applies**, one more line each:
    - custom art, if `image_gen_ready`: "Make custom pictures for your deck with your Codex? (recommended) It uses
-     some of your image quota." Default yes: their own persona, project and wildcard images make the deck theirs;
-     without them every deck reuses the same bundled pictures;
+     some of your image quota." Default yes: their own persona, project, life and wildcard images make the deck
+     theirs; without them every deck reuses the same bundled pictures. If Codex can't draw but your host has an
+     image tool, use that instead without asking;
    - GitHub, if `gh` is logged in: "Add your GitHub activity?";
    - the video, if something is missing (see step 1): "To make the video I need a free tool called ffmpeg. Install
      it for you?" · "Skip the video". On a yes, run the install line from `references/render.md` yourself.
 
 Add two plain lines, not questions: "Tell me anything your year was about (a launch, a new job, a move, a new
 hobby) and I'll look for it in your history." Their answer becomes hypotheses for step 4, never copy you invent.
-And: "Use ChatGPT, Claude.ai or Gemini a lot? Export your data and give me the file for
-an extra card." Pass the exact paths they give with `--chat`. Never look for export files or list their folder:
+And: "Use ChatGPT, Claude.ai or Gemini a lot? Export your data and give me the file: it adds
+a card, and your swears in those chats count too." Pass the exact paths they give with `--chat`. Never look for export files or list their folder:
 `collect_all.py` reports a missing path, and a Downloads listing shows every other private file in it.
 
 ## 3. Collect
@@ -196,18 +197,33 @@ decides whether the deck feels like *them* or like a template. Think longest her
    every number would: their rhythm, what they build, how they talk to agents, what else AI does for them, how the
    year turned.
 2. **Insights.** Write 8–12 candidate insights. Each: the number or numbers (with their `stats.json` paths), why it
-   is funny or telling, and the card it becomes. Look for pairs that tell a story together (the most limit walls in
-   the month they switched tools; the longest break right before the streak; swears peaking the month a project
-   shipped). Use what they told you at the kickoff as hypotheses to check.
+   is funny or telling, and the card it becomes. Work through every angle below before choosing; most decks die
+   because only the first two were looked at:
+   - **Rhythm:** peak hour and its era shifts, 0–5 am prompts and the latest one, weekends vs weekdays, the busiest
+     day, the streak and the longest break before it, the month it all took off.
+   - **Voice:** top words and repeated short prompts (`hits`), typos, swears (which word, which month, which tool),
+     please/thanks, "no"-openers, interrupts and rejections, bro-words, words typed vs pasted, screenshots pasted.
+   - **Relationship with the agents:** which tool led which month and the switch, limit walls, sub-agents, questions
+     the agent asked them, tool-call mix (all reading, all ssh, all tests), lines added vs removed, commits.
+   - **Money and scale:** tokens, cache share, the API bill and what caching saved, top models and the month a model
+     took over, generated images, dictation minutes.
+   - **Life:** life themes (`Topics counted`), scratch chats and their top words, chat exports, voice apps, apps
+     installed, local models.
+   - **Projects:** how many, the one that ate the year, the side quests, which project owned which month.
+   Look for pairs that tell a story together (the most limit walls in the month they switched tools; the longest
+   break right before the streak; swears peaking the month a project shipped). Use what they told you at the kickoff
+   as hypotheses to check.
 3. **Test your hunches.** Any guess about their life (a launch, a wedding, a job hunt, a trip, a language, a sport) can
-   be counted without reading a prompt: add it as a theme to `WORK/topics.json` and rerun `--topics` (below). Keep
-   what lands, drop what doesn't.
+   be counted without reading a prompt: add it as a theme to `WORK/topics.json` and rerun `aggregate.py --work WORK`
+   (it picks the file up by itself). Keep what lands, drop what doesn't.
 4. **The spine.** Keep the five strongest insights. Build the lineup, the wildcards and the archetype around them.
 
-**Moonlighting (do it by default).** This is often the card people share most: what else they used AI for. PRIVATE
-ends with the top words from chats with no project folder. Whenever they suggest even 2–5 parts of life, write `WORK/topics.json` (`{"theme": ["keyword", "two words", ...]}`, 10–20 keywords each) and run
-`python3 SKILL/scripts/aggregate.py --work WORK --topics WORK/topics.json`. Hobbies, fitness, travel and side projects
-are fine. Skip medical conditions, therapy, money trouble, relationships, religion, politics, and anything they
+**Moonlighting (do it by default).** This is often the card people share most: what else they used AI for. Life
+themes are counted from a starter set (fitness, food, travel, music, career and more; `Topics counted` in the
+summary). Make them *theirs*: PRIVATE ends with the top words from chats with no project folder, so write
+`WORK/topics.json` (`{"theme": ["keyword", "two words", ...]}`, 10–20 keywords each) with their own themes, named
+the way they'd say it ("the marathon", "the Lisbon move"), and rerun `python3 SKILL/scripts/aggregate.py --work WORK`.
+Hobbies, fitness, travel and side projects are fine. Skip medical conditions, therapy, money trouble, relationships, religion, politics, and anything they
 wouldn't post. Skip the card only when the words show nothing postable.
 
 ## 5. Lineup and wildcards
@@ -238,10 +254,13 @@ then the archetype, then each card's copy, all in `WORK/profile.json` (format in
 
 *Be an art director briefing a photographer: one object per idea.*
 
-Follow `references/art.md`. When art is on, every image is made for this person: the persona, the `whew` card,
-each project from its codename and hint, and every wildcard (name its key in the wildcard's `art` field). Brief each
-one from the insight behind its card, not from a generic prompt. Never wait on art: a missing image falls back to the
-library.
+Follow `references/art.md`. Art is on unless the user said no: with Codex image generation ready, or any image tool
+your host gives you. Never skip it to save time; the bundled pictures are the same in every deck. Every image is made
+for this person: the persona, the `whew` card, each project from its codename and hint, each moonlighting theme, and
+every wildcard (name its key in the wildcard's `art` field). Brief each one from the insight behind its card, not from
+a generic prompt: "a running shoe on a desk with a laptop still open, 5 am light" for the marathon-and-commits person,
+not "a running shoe". Start art as soon as the codenames exist and write the copy while it runs. A missing image falls
+back to the library, so never block on it.
 
 ## 8. Review: one short question
 
