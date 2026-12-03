@@ -110,8 +110,10 @@ Only when the user said yes to online search (`answers.stock` is true).
   (`https://api.openverse.org/v1/images/?q=WORDS&license=cc0,pdm,by`, no key) or Wikimedia Commons.
 - **Licences:** only CC0, public domain, or CC BY (keep the author's name). Never BY-SA, NC or ND, never "all rights
   reserved", never a photo whose licence you can't see.
-- **Pick:** one clear object, plain background, no people's faces, no text or logos in frame. Download a medium size
-  (under 4 MB).
+- **Pick for the house look:** one clear object near the middle of the frame, on a dark or plain background (add
+  "black background" or "low key" to the search words), square or landscape. Skip bright, busy scenes: the filter
+  can't turn a sunlit room into a glowing object on black. No people's faces, no text or logos in frame. Download a
+  medium size (under 4 MB).
 
 ```bash
 python3 SKILL/scripts/gen_art.py --work WORK --stylize KEY --file PHOTO --palette ember \
@@ -119,8 +121,9 @@ python3 SKILL/scripts/gen_art.py --work WORK --stylize KEY --file PHOTO --palett
 ```
 
 It checks the licence (and the author for CC BY), leak-scans the search words, and writes `WORK/art/KEY.svg`: a square
-1024×1024 SVG with the photo embedded as base64 (resized to 1024 px JPEG when `sips` exists) under a filter that turns
-it to luminance and maps dark → light onto the palette's stops (`--palette` takes a house name or 2–6 hex stops, dark
+1024×1024 SVG with the photo embedded as base64 (resized to 1024 px JPEG when `sips` exists) under a filter that gives
+it the house look (long-exposure ghost trails, soft glow, deeper darks, film grain, a dark vignette) and maps dark →
+light onto the palette's stops (`--palette` takes a house name or 2–6 hex stops, dark
 to light). The manifest keeps `source`, `license`, `author` and `query`; `build.py` puts CC BY credits in the share
 text. Tell the user which pictures are stock photos.
 

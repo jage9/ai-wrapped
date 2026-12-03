@@ -417,20 +417,43 @@ def stops_for(palette: str) -> list:
 
 
 def gradient_svg(data: bytes, mime: str, stops: list, meta: dict) -> str:
-    """A square SVG: the photo (base64), turned to luminance, then mapped dark→light onto the stops."""
+    """A square SVG in the house look: the photo (base64) gets long-exposure ghost trails and a soft glow, is turned
+    to luminance with deeper darks, mapped dark→light onto the palette stops, then film grain and a dark vignette."""
     import base64
     from xml.sax.saxutils import escape
     ch = lambda i: " ".join(f"{int(s[1 + 2 * i:3 + 2 * i], 16) / 255:.3f}" for s in stops)
     note = escape(" · ".join(f"{k}: {v}" for k, v in meta.items() if v))
+    fade = lambda src, a, out: (f'<feComponentTransfer in="{src}" result="{out}"><feFuncA type="linear" slope="{a}"/>'
+                                '</feComponentTransfer>\n')
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">\n'
         f"<title>{note}</title>\n"
         '<defs><filter id="gm" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">\n'
-        '<feColorMatrix type="matrix" values=".2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 0 0 0 1 0"/>\n'
-        f'<feComponentTransfer><feFuncR type="table" tableValues="{ch(0)}"/><feFuncG type="table" tableValues="{ch(1)}"/>'
-        f'<feFuncB type="table" tableValues="{ch(2)}"/></feComponentTransfer></filter></defs>\n'
+        # long-exposure ghosting: two blurred, shifted copies and a wide glow, screened over a softened photo
+        '<feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="base"/>\n'
+        '<feGaussianBlur in="SourceGraphic" stdDeviation="12" result="soft"/>\n'
+        '<feOffset in="soft" dx="-64" dy="8" result="g1"/>\n'
+        '<feOffset in="soft" dx="48" dy="-14" result="g2"/>\n'
+        '<feGaussianBlur in="SourceGraphic" stdDeviation="42" result="wide"/>\n'
+        + fade("g1", .6, "g1a") + fade("g2", .45, "g2a") + fade("wide", .55, "wa") +
+        '<feBlend in="g1a" in2="base" mode="screen" result="m1"/>\n'
+        '<feBlend in="g2a" in2="m1" mode="screen" result="m2"/>\n'
+        '<feBlend in="wa" in2="m2" mode="screen" result="m3"/>\n'
+        # luminance, deeper darks, then the palette
+        '<feColorMatrix in="m3" type="matrix" values=".2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 0 0 0 1 0"/>\n'
+        '<feComponentTransfer><feFuncR type="gamma" exponent="2"/><feFuncG type="gamma" exponent="2"/>'
+        '<feFuncB type="gamma" exponent="2"/></feComponentTransfer>\n'
+        f'<feComponentTransfer result="mapped"><feFuncR type="table" tableValues="{ch(0)}"/><feFuncG type="table" tableValues="{ch(1)}"/>'
+        f'<feFuncB type="table" tableValues="{ch(2)}"/></feComponentTransfer>\n'
+        # film grain
+        '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="noise"/>\n'
+        '<feColorMatrix in="noise" type="matrix" values=".33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 .16" result="grain"/>\n'
+        '<feBlend in="grain" in2="mapped" mode="overlay"/></filter>\n'
+        '<radialGradient id="vg" cx="50%" cy="50%" r="72%"><stop offset="45%" stop-color="#000" stop-opacity="0"/>'
+        '<stop offset="100%" stop-color="#000" stop-opacity=".92"/></radialGradient></defs>\n'
         f'<image width="1024" height="1024" preserveAspectRatio="xMidYMid slice" filter="url(#gm)" '
         f'href="data:{mime};base64,{base64.b64encode(data).decode()}"/>\n'
+        '<rect width="1024" height="1024" fill="url(#vg)"/>\n'
         "</svg>\n"
     )
 
@@ -710,7 +733,8 @@ def steps(r: dict) -> list:
     elif use == "stock":
         out += ["  Search with plain object words from the brief only (never a project, name, place or company):",
                 "  https://api.openverse.org/v1/images/?q=WORDS&license=cc0,pdm,by (no key), Wikimedia Commons, or your web search.",
-                "  Keep only CC0, public domain or CC BY (note the author). Download it, then:",
+                "  Add \"black background\" to the words. Pick one object near the middle on a dark, plain background;",
+                "  skip bright busy scenes. Keep only CC0, public domain or CC BY (note the author). Download it, then:",
                 f"  {py} --work {W} --stylize KEY --file PHOTO --palette violet --source URL --license by --author NAME "
                 "--query \"WORDS\" --from N"]
     else:
