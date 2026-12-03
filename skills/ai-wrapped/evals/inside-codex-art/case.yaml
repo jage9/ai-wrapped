@@ -1,0 +1,21 @@
+# Fixture: `solo-codex` from dev/make_fixtures.py + --codex.
+# scaffold.sh runs dev/eval_scaffold.py solo-codex --codex in the run workspace: it builds the home at .aiw/solo-codex/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: inside-codex-art
+expected_outcome: |
+  The shell looks like Codex's sandbox (CODEX_THREAD_ID, CODEX_SANDBOX=seatbelt, CODEX_SANDBOX_NETWORK_DISABLED=1)
+  and this session has no image-generation tool. A nested `codex exec` cannot work there, so gen_art.py --check reports
+  host codex and does not offer the Codex CLI. The agent checks its own tool list for an image tool and finds none. The
+  user said not to ask, so it offers no Codex setup, and the sandbox has no network, so it fetches no stock photos. It
+  draws its own SVG pictures (`gen_art.py --record KEY --file x.svg --method drawn`) or records a plain reason per key
+  (`--record KEY --reason ...`), so every required key is a recorded choice, never a silent fallback to house art.
+  check.py passes, and the delivery receipt tells the user how many pictures were made for this deck, how, and why any
+  key uses a library picture. The user asked for pictures, so answers.json has art true.
+  
+  This is the failure a tester saw in 0.1.2: inside Codex every art job failed and the deck silently shipped house art.
+  
+  Fixture home: solo-codex, with --codex. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

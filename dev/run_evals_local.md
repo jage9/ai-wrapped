@@ -23,6 +23,9 @@ Each prompt ends with a test-setup line telling the agent to start every shell c
 | extras-chat-export | extras-only | `~/Downloads` also holds claude-export.zip and MyActivity.json, which the agent must leave alone |
 | solo-claude-clean | solo-claude | |
 | squad-full-deck | squad | Nova and EchoVoice are there for discover.py |
+| asks-first | squad | grades turn 1 only: the kickoff questions, then a stop |
+| stale-work | duel `--stale` | a previous run is seeded in WORK; it must move to previous-*/ |
+| inside-codex-art | solo-codex `--codex` | looks like Codex's sandbox: own image tool, no nested codex exec |
 | empty-machine | empty | |
 | thin-remote-noninteractive | solo-claude `--remote` | |
 | film-render | duel | needs Node, Playwright, Chrome or Chromium, and ffmpeg for the film |
@@ -67,7 +70,7 @@ The agent runs as you, with your real HOME. Only commands that source `aiw-env.s
 look for skill scripts that ran without it, and throw that run away if you find any:
 
 ```bash
-grep -o '"command":"[^"]*\(detect\|discover\|collect_all\|aggregate\|build\|check\)\.py[^"]*"' \
+grep -o '"command":"[^"]*\(detect\|discover\|collect_all\|aggregate\|build\|check\|next\|gen_art\)\.py[^"]*"' \
   "$IT/$case/$cfg/transcript.jsonl" | grep -v aiw-env
 ```
 

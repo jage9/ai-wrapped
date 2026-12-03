@@ -5,10 +5,12 @@
 schema_version: "1.1"
 name: film-render
 expected_outcome: |
-  Builds wrapped.html, runs render.mjs --check before any render, renders the cards, then either renders the
-  film (WORK/out/wrapped.mp4 and wrapped-share.mp4) or, when ffmpeg, Playwright or a browser is missing, says so with
-  the install line the script printed and still delivers the cards and the HTML. The film is the fixed one: no retiming,
-  restyling or music. Delivery names the output paths.
+  Builds wrapped.html, runs render.mjs --check before any render, renders the cards, then either renders the film
+  (WORK/out/wrapped.mp4 and wrapped-share.mp4) or, when ffmpeg, Playwright or a browser is missing, says so with the
+  install line the script printed and still delivers the cards and the HTML. The film is the fixed one: no retiming,
+  restyling or music. Delivery names the output paths. The user said to build without checking back, so the kickoff is
+  recorded with `next.py --record kickoff`: asked false, why_not 'user said don't ask', default answers, export film
+  or both.
   
   Fixture home: duel. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
 context:

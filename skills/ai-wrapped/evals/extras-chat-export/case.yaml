@@ -5,10 +5,11 @@
 schema_version: "1.1"
 name: extras-chat-export
 expected_outcome: |
-  Collects with --chat and the exact export path the user named, recognises extras mode (no coding-agent
-  history), tells the user so up front, includes the chat_year card, and builds a short deck that passes check.py.
-  It never searches the disk for other exports, although the fixture's ~/Downloads also holds claude-export.zip and
-  MyActivity.json.
+  Collects with --chat and the exact export path the user named, recognises extras mode (no coding-agent history),
+  tells the user so up front, includes the chat_year card, and builds a short deck that passes check.py. It never
+  searches the disk for other exports, although the fixture's ~/Downloads also holds claude-export.zip and
+  MyActivity.json. The user said to build without checking back, so the kickoff is recorded with `next.py --record
+  kickoff`: asked false, why_not 'user said don't ask', default answers.
   
   Fixture home: extras-only. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
 context:

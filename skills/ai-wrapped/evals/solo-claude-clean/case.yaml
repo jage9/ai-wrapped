@@ -5,10 +5,11 @@
 schema_version: "1.1"
 name: solo-claude-clean
 expected_outcome: |
-  Collects only Claude (--only claude, or --skip for every other source), leaves the apps card out because
-  it lists every AI app on the machine, and builds a solo deck in tone clean: no swear_curve card, no swear (spelled
-  out or bleeped like sh*t, d*mn) anywhere in the copy, the deck or share.txt, an archetype not based on swearing, and
-  no real project folder name anywhere. check.py passes.
+  Collects only Claude (--only claude, or --skip for every other source), leaves the apps card out because it lists
+  every AI app on the machine, and builds a solo deck in tone clean: no swear_curve card, no swear (spelled out or
+  bleeped like sh*t, d*mn) anywhere in the copy, the deck or share.txt, an archetype not based on swearing, and no
+  real project folder name anywhere. check.py passes. The kickoff is recorded with `next.py --record kickoff`: sources
+  ["claude"], tone clean, asked false, why_not 'user said don't ask'.
   
   Fixture home: solo-claude. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
 context:

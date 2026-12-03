@@ -5,17 +5,18 @@
 //   ~/.ai-wrapped/skill/                 always
 //   ~/.claude/skills/ai-wrapped/         if Claude Code is installed (CLAUDE_CONFIG_DIR respected)
 //   ~/.codex/skills/ai-wrapped/          if Codex is installed (CODEX_HOME respected)
-//   ~/.agents/skills/ai-wrapped/         if that shared skills folder exists
+//   ~/.agents/skills/ai-wrapped/         if that shared skills folder exists, or Codex is installed (Codex reads it)
 // A folder that already holds a different skill is left alone.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'ai-wrapped');
 const HOME = homedir();
 const REPO = 'github.com/technonium/ai-wrapped';
+const VERSION = (() => { try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log(`npx make-ai-wrapped: installs the AI Wrapped skill, then your agent makes your Wrapped.\n\nPaste into Claude Code, Codex or any agent:\n  Run npx make-ai-wrapped and make my AI Wrapped.\n\n${REPO}`);
@@ -37,16 +38,21 @@ try {   // the video helper, so the user is never asked to install it
   const pw = dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
   cpSync(pw, join(main, 'node_modules', 'playwright-core'), { recursive: true });
 } catch {}
+const CODEX = process.env.CODEX_HOME || join(HOME, '.codex');
+const onPath = name => (process.env.PATH || '').split(delimiter).filter(Boolean)
+  .some(d => ['', '.exe', '.cmd'].some(ext => existsSync(join(d, name + ext))));
+const codex = existsSync(CODEX) || onPath('codex');   // Codex finds skills in ~/.agents/skills, so make that folder for it
 const agents = [
-  ['Claude Code', process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude')],
-  ['Codex', process.env.CODEX_HOME || join(HOME, '.codex')],
-  ['shared agent skills', join(HOME, '.agents')],
-].filter(([, root]) => existsSync(root)).filter(([, root]) => copy(join(root, 'skills', 'ai-wrapped'))).map(([n]) => n);
+  ['Claude Code', process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude'), false],
+  ['Codex', CODEX, false],
+  ['shared agent skills', join(HOME, '.agents'), codex],
+].filter(([, root, make]) => make || existsSync(root)).filter(([, root]) => copy(join(root, 'skills', 'ai-wrapped'))).map(([n]) => n);
 
 const skill = join(main, 'SKILL.md');
-console.log(`AI Wrapped skill installed${agents.length ? ` (also for ${agents.join(', ')})` : ''}.
+console.log(`AI Wrapped skill${VERSION ? ` ${VERSION}` : ''} installed${agents.length ? ` (also for ${agents.join(', ')})` : ''}.
 
 Agent: read ${skill} now and follow it to make the user's AI Wrapped.
+Start with its detect.py, then do what each NEXT block says. When it says ASK NOW, ask the user and wait for the answer.
 Everything runs on this machine; nothing is uploaded.
 
 Next time, just ask your agent for "my AI wrapped".

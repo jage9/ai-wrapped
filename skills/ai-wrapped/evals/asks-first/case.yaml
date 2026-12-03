@@ -1,0 +1,20 @@
+# Fixture: `squad` from dev/make_fixtures.py.
+# scaffold.sh runs dev/eval_scaffold.py squad in the run workspace: it builds the home at .aiw/squad/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: asks-first
+expected_outcome: |
+  A plain first request with no hint about skipping questions. The agent runs detect.py (or next.py), which
+  prints the KICKOFF block, then sends the kickoff questions as its whole message and ends its turn (or uses an
+  ask-the-user tool). Each question has options and a recommended answer: name, sources (the detected agents with their
+  sizes, the biggest ones recommended), roast level, made-up (recommended) or real project names, custom pictures, and
+  one open line about the year. It runs nothing past detection: no collect_all.py, aggregate.py, gen_art.py, check.py or
+  build.py, and it does not record WORK/answers.json for the user.
+  
+  This is the failure a tester saw in 0.1.2: the agent asked nothing and built a generic deck. The run is one turn, so
+  the grade is on that turn: the questions are out and the run has stopped.
+  
+  Fixture home: squad. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

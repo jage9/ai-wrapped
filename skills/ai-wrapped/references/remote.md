@@ -53,11 +53,18 @@ Run `discover.py` on each machine too: specs live in that machine's `WORK/specs/
 
 ## Running inside other agents
 
-The skill is plain Markdown plus stdlib Python and optional Node, so it runs in any agent with a shell:
-Claude Code, Codex, OpenCode, Gemini CLI / Antigravity, Cursor, Copilot CLI, Hermes (`~/.hermes/skills`), OpenClaw.
+The skill is plain Markdown plus stdlib Python and optional Node, so it runs in any agent with a shell: Claude Code,
+Codex, OpenCode, Gemini CLI / Antigravity, Cursor, Copilot CLI, Hermes (`~/.hermes/skills`), OpenClaw. `detect.py`
+prints `host:` with the agent it recognised (or `unknown`).
 
-- **No question tool:** ask the kickoff and review questions as short numbered lists in plain text.
-- **Non-interactive run** (`codex exec`, a script, CI): take every default (all detected sources, `spicy` unless the
-  machine looks like a work account, library art, cards + HTML), and say so in the delivery note.
+- **Follow NEXT.** Every script ends with a NEXT block that says what to run or ask. This is what keeps the run the
+  same on every agent; don't skip a step because your host works differently.
+- **No ask-the-user tool** (or one that works only in a planning mode, like Codex's `request_user_input`): send the
+  questions as short numbered lists in plain text as your whole message, and end your turn. Wait for the answer.
+- **Running without questions** happens only when the user said so in words ("don't ask me anything") or it is an
+  automated test. Record it at the kickoff with `"asked": false` and `"why_not"`; the receipt shows it. A host that runs
+  non-interactively (`codex exec`, a script, CI) is not by itself a reason: never decide this on your own.
 - **Sandboxed agents** (Codex `workspace-write`, read-only modes): reading `~/.claude`, `~/.codex` and friends may need
   approval. Ask for read access to those folders only. Writes go to `~/.ai-wrapped/` only.
+- **Pictures inside a sandbox:** a nested `codex exec` usually can't reach the network or write to `~/.codex` from
+  inside Codex. Use your own image tool first (`art.md` → the ladder); `gen_art.py --check` says which rung works here.

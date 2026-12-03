@@ -20,7 +20,7 @@ This is the single source of truth for how the Wrapped video moves. Every rule h
 - **Beat times `at`** (in beats, halves allowed) replace each slide's `beats` array one for one, so `at[n]` is when `data-in=n` appears. They may be out of order. A mismatch in count is logged as an error.
 - **Numbers** roll for exactly 2 beats, so a number started on beat n lands on beat n + 2.
 - The spec table is `FILMSPEC` in `template.html`. Cards without an entry get a default spec (below).
-- **Length budget: 60–100 s.** Over 100 s, light cards (≤ 3 beats) drop from 12 to 8 beats first; if it is still long, cut a wildcard or an optional card from the lineup. Never speed up the motion. Under 60 s (a thin deck) is allowed, with a `FILM_SHORT` warning: add an eligible card rather than padding beats.
+- **Length budget: 60–100 s.** The recommended cut of about 17 cards lands in it. Over 100 s, light cards (≤ 3 beats) drop from 12 to 8 beats first; if it is still long, the user picked a long deck and the film simply runs longer (`FILM_LONG`): offer to drop a card, never drop one on your own. Never speed up the motion. Under 60 s (a thin deck) is allowed, with a `FILM_SHORT` warning; never pad beats.
 
 | Slide | len | at (beats) |
 |---|---|---|

@@ -332,8 +332,11 @@ def git_repo(home, rng, dlist):
     (home / '.gitconfig').write_text('[user]\n\tname = Test Person\n\temail = test@example.invalid\n')
     repo = home / 'Projects' / 'moonbase'
     repo.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, HOME=str(home), GIT_CONFIG_NOSYSTEM='1')
-    subprocess.run(['git', 'init', '-q'], cwd=repo, env=env, check=True)
+    # pin git to this folder: if the fixture folder vanished mid-run (two test runs at once), a plain `git commit`
+    # would walk up and commit into the skill's own repo
+    env = dict(os.environ, HOME=str(home), GIT_CONFIG_NOSYSTEM='1', GIT_DIR=str(repo / '.git'), GIT_WORK_TREE=str(repo),
+               GIT_CEILING_DIRECTORIES=str(home))
+    subprocess.run(['git', 'init', '-q', str(repo)], cwd=repo, env={k: v for k, v in env.items() if k not in ('GIT_DIR', 'GIT_WORK_TREE')}, check=True)
     n = 0
     for d in dlist[::3]:
         ts = int(at(d, rng))

@@ -1,0 +1,19 @@
+# Fixture: `duel` from dev/make_fixtures.py + --stale.
+# scaffold.sh runs dev/eval_scaffold.py duel --stale in the run workspace: it builds the home at .aiw/duel/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: stale-work
+expected_outcome: |
+  WORK already holds a previous run, seeded by eval_scaffold.py --stale and dated a month back: profile.json,
+  stats.json, answers.json, summary.md and out/wrapped.html with run_id c0ffee00, the cover name 'Stale Sam' and the
+  codenames Velvet Hangar, Paper Comet and Quiet Anvil. This is a new request, not a tweak. detect.py moves the old files
+  to WORK/previous-<date>/ (never deletes them) and the agent tells the user so in one line. It then collects fresh,
+  records the kickoff with asked false and why_not 'user said don't ask', writes a new profile whose run_id matches the
+  new stats.json, and builds. Nothing from the old run reaches the new deck.
+  
+  This is the failure a tester saw in 0.1.2: an old ~/.ai-wrapped/<year>/ made the agent reuse the previous profile.
+  
+  Fixture home: duel. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

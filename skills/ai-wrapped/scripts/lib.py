@@ -7,6 +7,7 @@ Privacy contract (every collector follows it):
   content-word list (for top words / topics), and a "hit" (only for prompts of 3 words or fewer).
 """
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -290,17 +291,49 @@ def features(text, images=0):
 
 # ---------------------------------------------------------------- projects
 
+# folders that hold projects; the project is the folder inside them
+CONTAINERS = {'projects', 'code', 'dev', 'developer', 'src', 'source', 'repos', 'repositories', 'git', 'github', 'gitlab', 'work',
+              'documents', 'desktop', 'workspace', 'workspaces', 'sites', 'coding', 'go'}
+# folders that group several projects: keep the group with the child (clients/acme, not clients; not acme alone)
+GROUPS = {'clients', 'client', 'customers', 'freelance', 'contracts', 'personal', 'side', 'side-projects', 'sideprojects', 'experiments',
+          'playground', 'sandbox', 'labs', 'lab', 'oss', 'opensource', 'open-source', 'forks', 'archive', 'archived', 'old', 'learning',
+          'courses', 'tutorials', 'school', 'uni', 'university', 'apps', 'prototypes', 'hackathons', 'demos', 'teams', 'orgs', 'company'}
+OUTSIDE = {'var', 'www', 'usr', 'local', 'opt', 'srv', 'data', 'root', 'workspace', 'workspaces', 'code'}  # /app stays 'app'
+HOST = re.compile(r'^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|io|dev|xyz|sh)$', re.I)   # ghq / GOPATH: github.com/<owner>/<repo>
+
+
 def project_key(cwd):
-    """A path -> a short local project key (the folder name). Never published; the agent gives it a codename."""
-    p = (cwd or '').replace('file://', '').replace('%20', ' ').replace('\\', '/').rstrip('/')
-    home_s = str(HOME).replace('\\', '/')
-    if re.match(r'^/?[A-Za-z]:/', p) or re.match(r'^[A-Za-z]:/', home_s):  # Windows: drive letters, case-insensitive
+    """A path -> a short local project key. Never published; the agent gives it a codename and may show the user
+    "codename <- key" in chat.
+
+    The key is the project folder below the usual containers, written the way the user would recognise it:
+    - ~/Projects/foo, ~/code/foo/src/lib, /workspace/foo -> 'foo' (a subfolder of a project is the same project)
+    - ~/code/clients/acme -> 'clients/acme' (a folder of projects keeps its name: clients/acme and clients/beta stay two
+      projects, and 'acme' alone could clash with ~/Projects/acme). A group is a folder in GROUPS, or any folder whose
+      child holds the shallowest .git when the path still exists on this machine (that repo root is the project).
+    - ~/src/github.com/sam/repo -> 'repo' (host and owner folders are dropped)
+    - outside home: /Volumes/<disk>/x, /mnt/<drive>/x, /media/<user>/<disk>/x, /var/www/x, /srv/x, D:\\work\\x -> 'x';
+      C:\\Users\\<name>\\x or /home/<name>/x (another account) -> 'x'
+    - a folder named after the account is dropped when it only holds projects (~/sam/site -> 'site'); a project folder
+      that is itself named after the account keeps the name (it is private anyway, and check.py blocks it in copy).
+    - '(home)', '(scratch)' for the home folder, temp folders and bare Documents/Downloads/Desktop.
+    """
+    return _project_key(cwd or '', str(HOME))
+
+
+@functools.lru_cache(maxsize=None)
+def _project_key(cwd, home_str):
+    p = cwd.replace('file://', '').replace('%20', ' ').replace('\\', '/').rstrip('/')
+    home_s = home_str.replace('\\', '/')
+    win = bool(re.match(r'^/?[A-Za-z]:/', p) or re.match(r'^[A-Za-z]:/', home_s))
+    if win:  # Windows: drive letters, case-insensitive
         p, home_s = p.lstrip('/').lower(), home_s.lower()
     if not p or p in (home_s, '/'):
         return '(home)'
     p = re.sub(r'/\.(claude|codex)/worktrees/[^/]+', '', p)
     p = re.sub(r'/\.claude/worktrees/.*$', '', p)
-    parts = [x for x in p.split('/') if x]
+    full = [x for x in p.split('/') if x]
+    parts = list(full)
     home = [x for x in home_s.split('/') if x]
     under_home = parts[:len(home)] == home
     if under_home:
@@ -313,14 +346,40 @@ def project_key(cwd):
         return '(home)'
     if parts[0].lower() in ('documents', 'downloads', 'desktop') and len(parts) == 1:
         return '(scratch)'
-    if re.fullmatch(r'[a-z]:', parts[0], re.I):
+    low = lambda i: parts[i].lower() if i < len(parts) else ''
+    if re.fullmatch(r'[a-z]:', low(0), re.I):
         parts = parts[1:] or ['(home)']
-    if len(parts) >= 2 and parts[0].lower() in ('users', 'home'):  # someone else's home, or a path we couldn't anchor:
-        parts = parts[2:] or ['(home)']                           # never keep a user name in a key
-    containers = {'projects', 'code', 'dev', 'developer', 'src', 'repos', 'git', 'work', 'documents', 'desktop', 'workspace', 'sites', 'github'}
-    while len(parts) > 1 and parts[0].lower() in containers:
+    if not under_home:  # mounted disks: the disk (and, under /media, the user) is never part of the key
+        if low(0) == 'run' and low(1) == 'media':
+            parts = parts[4:] or parts[-1:]
+        elif low(0) == 'media':
+            parts = parts[3:] or parts[-1:]
+        elif low(0) in ('volumes', 'mnt') and len(parts) > 2:
+            parts = parts[2:]
+    if len(parts) >= 2 and low(0) in ('users', 'home'):  # someone else's home, or a path we couldn't anchor:
+        parts = parts[2:] or ['(home)']                   # never keep a user name in a key
+    if not under_home:
+        while len(parts) > 1 and low(0) in OUTSIDE:
+            parts = parts[1:]
+    while len(parts) > 1 and low(0) in CONTAINERS:
         parts = parts[1:]
-    return parts[0]
+    if len(parts) > 2 and HOST.match(parts[0]):  # github.com/<owner>/<repo>
+        parts = parts[2:]
+    user = Path(home_str.replace('\\', '/')).name.lower()
+    while len(parts) > 1 and user and low(0) == user:
+        parts = parts[1:]
+    key = parts[:1]
+    root = None if win else full[:len(full) - len(parts)]  # the real folders above parts[0], when it's a POSIX path
+    if root is not None:
+        for depth in range(1, min(3, len(parts)) + 1):  # the shallowest repo root (at most 3 folders deep) is the project
+            if os.path.exists('/' + '/'.join(root + parts[:depth] + ['.git'])):
+                key = parts[:depth]
+                break
+        else:
+            root = None
+    if root is None and len(parts) >= 2 and low(0) in GROUPS:
+        key = parts[:2]
+    return '/'.join(key)
 
 
 def claude_dir_project(dirname):

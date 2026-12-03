@@ -8,23 +8,33 @@
 
 ## Make yours
 
-Paste this into Claude Code, Codex or any coding agent:
+Paste this into your coding agent:
 
 ```text
 Run npx make-ai-wrapped and make my AI Wrapped.
 ```
 
-You get share cards, a video and a playable deck. It roasts your habits, gives your projects codenames and names your
-AI personality.
+Works in Claude Code, Codex, Gemini CLI, Cursor, OpenCode and other agents with a shell.
+
+What happens:
+
+1. **A few quick questions:** your name, which agents to include, how hard to roast you, made-up or real project names.
+2. **Reading your agents, locally:** it counts your history on this computer. Nothing is uploaded.
+3. **A story check:** the three things that stood out in your year. Add something, or rule something out.
+4. **Pick your cards:** tap through a preview and keep the recommended cut, or add and drop cards.
+5. **Export:** the film, the share cards, or both, plus a caption ready to post.
+
+It roasts your habits, gives your projects codenames and names your AI personality.
 
 ## Private by design
 
 - Everything runs on your computer. Your prompts never leave it.
-- Real project names never appear. Each project gets a codename.
+- Each project gets a codename, unless you choose your real project names.
+- Custom pictures, if you say yes, send only a short picture description to your image tool.
 - No telemetry, no account, no API key.
 
-Works with Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Kilo, Grok Build and any other agent it
-finds on your machine.
+Reads history from Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Kilo, Grok Build and any other
+agent it finds on your machine.
 
 ## Like it?
 

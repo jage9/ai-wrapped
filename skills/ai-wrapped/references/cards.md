@@ -1,8 +1,10 @@
 # Cards
 
 You are the creative director here: pick the cards that tell this person's year as a 60–100 s story, then fill them.
-`aggregate.py` decides which cards the data supports (`stats.json` → `eligible`, `skipped` with reasons); you write a long list of up to 25
-(the user shortlists it at review) and its copy in `profile.json`. Layout, colour, type and motion are the template's, the same for everyone.
+`aggregate.py` decides which cards the data supports (`stats.json` → `eligible`, `skipped` with reasons). You write the
+long list (`lineup`), your recommended cut (`pick`), what you left out and why (`dropped`) and the copy, all in
+`profile.json`; the user picks from the preview. Layout, colour, type and motion are the template's, the same for
+everyone. Where the ideas come from: `insights.md`.
 
 ## Lineup order
 
@@ -18,9 +20,17 @@ You are the creative director here: pick the cards that tell this person's year 
 | identity | `archetype`, `letter` (the letter goes last, right before `whew`) |
 
 The beat table decides the order; within a beat, order for rhythm. Start with `cover`, end with `whew`, `summary`,
-and open with the strongest number. Most cards run 4–6 s in the film, so 12–16 cards (wildcards included) make
-60–100 s. The preview's long list can hold up to 25; `pick` is your recommended
-cut. A wildcard goes in the beat its number belongs to.
+and open with the strongest number. A wildcard goes in the beat its number belongs to.
+
+**How many cards.** There is no card count to hit, no minimum and no target. The recommended cut (`pick`) is about 17,
+the house default; most cards run 4–6 s, so that is a film of roughly 80–100 s. The long list (`lineup`) may grow past
+that, up to 25, only when the extra cards have real data worth showing; a thin year ships fewer. The user decides at
+the pick, and a longer pick just makes a longer film. `check.py` errors only past 25.
+
+**Nothing eligible goes missing silently.** Every card in `stats.json → eligible` that is not in the long list goes in
+`profile.dropped` with a short reason ("data too thin", "repeats the streak card", "off-limits at the story check").
+The personal cards (`api_cost`, `moonlighting`, `swear_curve` or `clean_mouth`, `on_repeat`, `typos`) are what make it
+*their* Wrapped: drop one only with a real reason.
 
 ## Tool modes
 
@@ -56,8 +66,9 @@ an example only if it fits this person's data exactly; twenty decks with the sam
   tool led); otherwise the half-year drift. Never X from one and Y from the other.
 - **`streak`**: longest run of days (`streak.days/start/end/live`, `busiest`). Copy: `headline` ("The longest
   relationship you had this year."); if `live`, say it's still going; `note` the busiest day.
-- **`projects`**: top 5 projects as playlist titles (`projects[:5]`). Copy: codenames (`voice.md`). The titles are the
-  joke; no headline.
+- **`projects`**: top 5 projects as playlist titles (`projects[:5]`, ranked by active hours, then prompts; each row
+  shows its months and share of the year). Copy: codenames (`voice.md`): what each project is, plus a twist. The
+  titles are the joke; no headline.
 - **`on_repeat`**: *Your top hits*: whole prompts sent 3+ times, plain words only (`hits`, `words`, `first_words`).
   Copy: `headline` (optional), `kicker`. Drop any hit that could be personal (`drop` below) rather than reword it.
 - **`complicated`**: *It's complicated.* "No" openers, interrupts, rejected tool calls (`pushback`). Copy: `headline`,
@@ -89,7 +100,7 @@ an example only if it fits this person's data exactly; twenty decks with the sam
 - **`github`**: contribution calendar and totals (`extras.github`). Copy: `headline` ("Your GitHub had a glow up."
   when the second half beats the first), `sub` first month vs peak ("March: 4. October: 312.").
 - **`coauthors`**: share of commits with an AI co-author (`extras.git`). Copy: `headline`.
-- **`moonlighting`**: life outside code (`topics`, after step 4's `--topics` run; eligible when 3 themes reach 10+
+- **`moonlighting`**: life outside code (`topics`, after step 3's `topics.json` rerun; eligible when 3 themes reach 10+
   prompts). Copy: name each theme as the **job your AI did**: "Gym coach", "Sous-chef", "Travel agent". A role names
   what the AI did, never the user's condition: "Nutritionist" is fine, a diagnosis is not.
 - **`local_models`**: GB of models, how many, which runner (`extras.local_models`). Copy: `headline`.
@@ -119,9 +130,13 @@ an example only if it fits this person's data exactly; twenty decks with the sam
 
 Cards you invent for this person: the catalog is a starting kit, not the menu. Anything their data says that no
 catalog card shows (a 312-prompt Sunday, 1,900 ssh commands, the week two agents traded places) can be its own page,
-with its own copy, layout primitive, picture and colour. Use as many as the story needs; in the recommended cut a strong
-wildcard usually replaces a weaker catalog card, so the film stays near 60–100 s. Start from `Standouts` in
-`summary.md`, then look for a combination of two facts. A good wildcard is one number, one comparison, one line. It
+with its own copy, layout primitive, picture and colour.
+
+With 200 or more typed prompts, propose one to three. Each one comes from an entry in `profile.insights` (`from` is
+its index), with its own `art` key (a picture made for it) and a `palette` that fits its mood. If none is worth it,
+write why in `profile.dropped["wildcards"]`; `check.py` warns, never errors. In the recommended cut a strong wildcard
+usually replaces a weaker catalog card. Start from your insights and `Standouts` in `summary.md`, then look for a
+combination of two facts (`insights.md` has the method). A good wildcard is one number, one comparison, one line. It
 needs no entry in `eligible`; put its `id` in `lineup`. The look stays the house style: same type, motion and
 palettes, so an invented page sits in the deck as if it was always there.
 
@@ -131,8 +146,9 @@ Fields `build.py` accepts:
   lists and maps of numbers) only: `check.py` rejects anything that holds text, like projects, hits, words or `top_*`.
 - `headline`, `kicker`, `sub`: copy, same limits as any card. `unit`: the word under the number.
 - `labels`: display names, one per path when `data_ref` is a list (also the `chips` labels).
-- `art`: a picture key, from `profile.json → art` (brief a new image for it when custom art is on) or a house object
-  such as `flame`.
+- `from`: the index of the insight in `profile.insights` it is built on.
+- `art`: a picture key from `profile.json → art`, with a picture made for this card (`art.md`). A house object such as
+  `flame` only when no picture could be made, with the reason recorded in the art manifest.
 - `palette`: `thermal`, `violet`, `ember`, `infrared` or `indigo`, to match the card's mood. Default: rotates.
 
 Same palette, leak scan and numbers check as every card.
@@ -143,18 +159,25 @@ Write `WORK/profile.json`. `build.py` merges it with `stats.json`; `check.py` ve
 
 ```json
 {
+  "run_id": "3f9a1c2e",
   "name": "Sam",
   "tone": "spicy",
-  "lineup": ["cover", "tally", "arc", "prime_time", "projects", "on_repeat", "swear_curve", "tokens", "archetype", "whew", "summary"],
-  "codenames": {"p1": {"title": "The Forever Beta", "hint": "shipping next week since March"},
-                "p2": {"title": "Three Weeks in March", "hint": "it was going to be a weekend"}},
+  "real_names": false,
+  "insights": [{"fact": "312 prompts on one Sunday in March, 9x a normal day", "data_ref": "busiest.prompts",
+                "why": "one day ate a week: the wildcard"}],
+  "lineup": ["cover", "tally", "arc", "prime_time", "sunday", "projects", "on_repeat", "swear_curve", "tokens", "archetype", "whew", "summary"],
+  "pick": ["cover", "tally", "arc", "sunday", "projects", "on_repeat", "swear_curve", "archetype", "whew", "summary"],
+  "dropped": {"streak": "repeats the Sunday card", "typos": "only two typos, both product names"},
+  "codenames": {"p1": {"title": "Ledger Gremlin", "hint": "counts every coffee, twice"},
+                "p2": {"title": "Lunch Bot, Overqualified", "hint": "three weeks for one sandwich"}},
   "archetype": {"title": "Head of Night Shift", "line": "1,204 prompts after midnight. Your agent works nights because you do.", "habit": "late"},
   "copy": {
     "tally": {"headline": "812 hours. That's a part-time job you didn't apply for."},
     "arc": {"headline": "May was a warm-up.", "switch_note": "September: Claude took the lead."}
   },
-  "art": {"proj-1": "art/proj-1.png"},
-  "wildcards": [{"id": "sunday", "primitive": "big_number", "data_ref": "busiest.prompts", "headline": "312 prompts on a Sunday."}]
+  "art": {"proj-1": "art/proj-1.png", "sunday": "art/sunday.png"},
+  "wildcards": [{"id": "sunday", "primitive": "big_number", "data_ref": "busiest.prompts", "headline": "312 prompts on a Sunday.",
+                 "from": 0, "art": "sunday", "palette": "ember"}]
 }
 ```
 
@@ -164,12 +187,20 @@ Write `WORK/profile.json`. `build.py` merges it with `stats.json`; `check.py` ve
   (small print: an estimate or caveat), `switch_note` (`arc`), `body` (`letter`), `variant` (`api_cost`). Other slots
   are ignored with a warning. Lengths: `voice.md`.
 - **List filters:** `copy.on_repeat.drop` (hits to leave out) and `copy.typos.keep` (the `meant` words to show).
-- **`pick`:** your recommended cut of the long list (card ids, same order), shown at review.
+- **`run_id`:** copied from `stats.json`. `check.py` errors when they differ: the data changed, so the codenames and
+  picks you wrote may no longer fit. Reread `summary.md` and redo them.
+- **`insights`:** your synthesis (`insights.md`), 8 or more on a normal year (fewer under 200 typed prompts), each
+  `{fact, data_ref, why}`. Every `data_ref` must resolve in `stats.json`. Never shown on cards.
+- **`lineup`:** the long list for the preview (25 at most). **`pick`:** your recommended cut of it (card ids, same
+  order), marked in the preview. The final build uses the user's pick from `answers.json`.
+- **`dropped`:** `{card_id: reason}` for every eligible card not in `lineup`, plus `"wildcards"` when you propose none.
+- **`real_names`:** `true` only when the user chose their real project names at the kickoff.
 - **Optional keys:** `portrait` (a photo the user gave you, on the summary card), `share` (the `share.txt` caption;
   the credit line is added), `art` (picture key → file in WORK; `art.md`).
 
-`check.py` checks that lineup cards are eligible or wildcards, numbers trace, no project key, home path, email or
-username appears, and swears are bleeped (absent in `clean`).
+`check.py` checks that lineup cards are eligible or wildcards, the `run_id` matches, insights resolve, every eligible
+card is in the lineup or `dropped`, numbers trace, no project key, home path, email or username appears, and swears are
+bleeped (absent in `clean`).
 
 ## Reading the numbers right
 

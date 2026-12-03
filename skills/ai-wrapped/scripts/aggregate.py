@@ -12,6 +12,7 @@ projects[].key, which build.py replaces with codenames and leak-checks.
 import argparse
 import collections
 import datetime
+import hashlib
 import json
 import math
 import re
@@ -19,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import SWEAR, bleep, model_of, swear_root, window, words  # noqa: E402
+from lib import IDLE, SWEAR, bleep, model_of, swear_root, window, words  # noqa: E402
 from pricing import price_year  # noqa: E402
 
 AGENT_TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'kilo', 'cursor', 'grok']  # + any spec-read agent (extra.kind)
@@ -34,6 +35,17 @@ WPM_READ, TOK_PER_WORD, HP_WORDS = 250, 1.33, 1_084_170
 # rough population baselines for the archetype: per-100-prompt rates a "typical" heavy user shows
 EMPTY = 'No AI history found on this machine — see references/remote.md'
 BASE = dict(bro=2.0, swears=1.5, polite=8.0, no_open=4.0, late=4.0, questions=12.0, one_word=6.0, interrupts=2.0)
+# work_mix: each typed prompt goes to the kind whose words it uses most (content words only; ties go to the earlier kind)
+WORK_KINDS = {
+    'debugging': 'fix fixed fixing bug bugs error errors broken crash crashes failing fails failed issue traceback exception debug wrong stuck',
+    'building': 'add build create implement feature component page endpoint function refactor update change support integrate setup migrate',
+    'testing': 'test tests testing review verify lint coverage spec assert regression',
+    'automating': 'script automate automation cron agent agents workflow pipeline bot deploy hook hooks schedule batch',
+    'data': 'data csv sql query database analyze analysis chart metrics dashboard stats table spreadsheet excel report numbers',
+    'design': 'design colour color font layout image images logo video animation css style icon figma photo poster spacing',
+    'writing': 'write draft email post blog essay rewrite article readme docs summary summarize tweet linkedin letter reply wording',
+}
+WORK_KINDS = {k: set(v.split()) for k, v in WORK_KINDS.items()}
 
 
 def load(work, exclude):
@@ -369,8 +381,19 @@ def main():
         v = proj[p['proj']]
         v['prompts'] += 1; v['by'][p['tool']] += 1; v['months'].add(p['d'].strftime('%Y-%m'))
         v['words'].update(p['k'])
+    # active hours per project, measured like totals.hours (each session's active time); a session that moved between
+    # folders splits its time by how many of its prompts were in each
+    sess_proj = collections.defaultdict(collections.Counter)
+    for p in P:
+        sess_proj[(p['tool'], p.get('s'))][p['proj']] += 1
     for s in sess:
-        proj[s.get('proj') or '(none)']['hours'] += (s.get('active') or 0) / 3600
+        act, split = (s.get('active') or 0) / 3600, sess_proj.get((s['tool'], s.get('s')))
+        if not split:
+            proj[s.get('proj') or '(none)']['hours'] += act
+            continue
+        n = sum(split.values())
+        for k, c in split.items():
+            proj[k]['hours'] += act * c / n
     df = collections.Counter()
     for v in proj.values():
         df.update(set(v['words']))
@@ -381,18 +404,60 @@ def main():
         return [w for w, _ in sorted(sc.items(), key=lambda x: -x[1])[:8]]
     projects = []
     side = dict(key='(side quests)', prompts=0, by=collections.Counter(), months=set(), hours=0.0, n=0)
-    for k, v in sorted(proj.items(), key=lambda kv: -kv[1]['prompts']):
+    all_hours = sum(v['hours'] for v in proj.values()) or 0
+    # ranked by active hours first, prompts second (a project you lived in beats one you fired quick questions at)
+    for k, v in sorted(proj.items(), key=lambda kv: (-round(kv[1]['hours'], 1), -kv[1]['prompts'], str(kv[0]))):
         if k in SCRATCH:
             continue
         if v['prompts'] < 10:
             side['prompts'] += v['prompts']; side['by'].update(v['by']); side['months'] |= v['months']; side['hours'] += v['hours']; side['n'] += 1
             continue
-        projects.append(dict(id=f'p{len(projects) + 1}', key=k, prompts=v['prompts'], by=dict(v['by']), months=sorted(v['months']), hours=round(v['hours'], 1), distinctive=distinctive(v)))
+        ms = sorted(v['months'])
+        projects.append(dict(id=f'p{len(projects) + 1}', key=k, prompts=v['prompts'], by=dict(v['by']), months=ms, hours=round(v['hours'], 1),
+                             first_month=ms[0] if ms else None, last_month=ms[-1] if ms else None, months_active=len(ms),
+                             share_hours_pct=round(100 * v['hours'] / all_hours) if all_hours else None,
+                             share_prompts_pct=round(100 * v['prompts'] / max(1, len(P))), distinctive=distinctive(v)))
     scratch = sum(v['prompts'] for k, v in proj.items() if k in SCRATCH)
     scratch_words = collections.Counter()
     for k, v in proj.items():
         if k in SCRATCH:
             scratch_words.update(v['words'])
+
+    # run_id: the same data gives the same id; profile.json must carry it, so a profile from another run never attaches
+    run_id = hashlib.sha1(f"{year}|{'|'.join(pj['key'] for pj in projects)}|{len(P)}".encode()).hexdigest()[:8]
+
+    # ------------------------------------------------ side by side: each prompt opens a stretch that lasts until the next prompt
+    # in its session (at most IDLE; the last one until the session ends). Summed per session vs merged on one clock.
+    sess_end = {(s['tool'], s.get('s')): s.get('end') for s in sess}
+    by_sess = collections.defaultdict(list)
+    for p in P:
+        by_sess[(p['tool'], p.get('s'))].append(p['t'])
+    spans = []
+    for k, ts in by_sess.items():
+        for i, t in enumerate(ts):
+            nxt = ts[i + 1] if i + 1 < len(ts) else (sess_end.get(k) or t)
+            spans.append((t, t + max(0, min(nxt - t, IDLE))))
+    agent_s = sum(b - a for a, b in spans)
+    wall_s, cur = 0, None
+    for a_, b_ in sorted(spans):
+        if cur and a_ <= cur[1]:
+            cur[1] = max(cur[1], b_)
+        else:
+            wall_s += (cur[1] - cur[0]) if cur else 0
+            cur = [a_, b_]
+    wall_s += (cur[1] - cur[0]) if cur else 0
+    agent_hours, wall_hours = round(agent_s / 3600), round(wall_s / 3600)
+    parallel_x = round(agent_s / wall_s, 1) if wall_s else None
+
+    # ------------------------------------------------ work mix (typed prompts by kind of work; needs 200 typed)
+    work_mix = None
+    if len(T) >= 200:
+        kinds = collections.Counter()
+        for p in T:
+            ks = set(p['k'])
+            hit = max(WORK_KINDS, key=lambda k: len(ks & WORK_KINDS[k]))  # dicts keep order: ties go to the earlier kind
+            kinds[hit if ks & WORK_KINDS[hit] else 'other'] += 1
+        work_mix = [[k, round(100 * n / len(T))] for k, n in kinds.most_common()]
 
     # ------------------------------------------------ topics (agent-supplied keywords, counted on content words)
     topics, starter = None, False
@@ -625,12 +690,15 @@ def main():
         switch=switch, switches=switches, first_month=first_m, peak_month=peak_m,
         growth=round(sum(month_tool[peak_m].values()) / max(1, sum(month_tool[first_m].values()))) if first_m else None,
         first_day=P[0]['d'].date().isoformat() if P else None,
+        first_prompt=dict(date=P[0]['d'].date().isoformat(), hour=P[0]['d'].hour) if P else None,  # date + hour only, never text
+        last_prompt=dict(date=P[-1]['d'].date().isoformat(), hour=P[-1]['d'].hour) if P else None,
         hours=dict(overall=overall, peak=max(range(24), key=lambda h: overall[h]), eras=eras),
         weekday=[sum(1 for p in P if p['d'].weekday() == i) for i in range(7)],
         streak=dict(days=st_days, start=st_start and st_start.isoformat(), end=st_end and st_end.isoformat(), live=bool(days) and st_end == days[-1] and (now.date() - st_end).days <= 1),
         busiest=dict(date=str(busiest), weekday=WEEKDAY[busiest.weekday()], label=f'{busiest.day} {MON[busiest.month - 1]}', prompts=sum(day_tool[busiest].values()),
                      by=dict(day_tool[busiest])) if busiest else None,
         late=dict(n=len(late), latest=max((p['d'].strftime('%H:%M') for p in late), default=None)),
+        run_id=run_id, agent_hours=agent_hours, wall_hours=wall_hours, parallel_x=parallel_x, work_mix=work_mix,
         projects=projects[:16], more_project_keys=[pj['key'] for pj in projects[16:]],  # the deck draws 16 at most; check.py still guards every name
         side_quests=dict(prompts=side['prompts'], n=side['n']) if side['n'] else None, scratch=scratch,
         words=top(words, 12), first_words=top(first_w, 8), hits=[[k, v] for k, v in top(hits, 8) if v >= 3],  # a hit is a habit: one-offs never surface
@@ -650,7 +718,7 @@ def main():
         agents=dict(calls=calls_total, by=dict(cats), commits=sum(v for (t, k), v in tools_all.items() if k == 'cmd:git_commit'),
                     pushes=sum(v for (t, k), v in tools_all.items() if k == 'cmd:git_push'), ssh=sum(v for (t, k), v in tools_all.items() if k == 'cmd:ssh'),
                     asked_you=ev['asked_you'] + sum(v for (t, k), v in tools_all.items() if k == 'AskUserQuestion'),
-                    subagents=subagents, lines_added=ev['lines_added'], lines_removed=ev['lines_removed'], limit_hits=ev['limit_hits'],
+                    subagents=subagents, slash_commands=ev['slash_commands'], lines_added=ev['lines_added'], lines_removed=ev['lines_removed'], limit_hits=ev['limit_hits'],
                     agent_steps=ev['agent_steps'] or None),
         habits=habits, habit_rank=[k for k, _ in ranked],
         limits=limits, models_by_month=models_by_month, distinct_models=distinct_models,
@@ -665,7 +733,7 @@ def main():
     L = []
     w = L.append
     fmt = lambda n: f'{n:,}' if isinstance(n, int) else str(n)
-    w(f'# AI Wrapped {year}: summary for the agent')
+    w(f'# AI Wrapped {year}: summary for the agent · run_id {run_id} (copy it into profile.json as "run_id")')
     if coverage['partial']:
         w(f"**Coverage: only {coverage['span_days']} days of history ({coverage['first_day']} to {coverage['last_day']}).** Don't call it 'your year'; say 'since <month>'.")
     w(f'Mode: **{mode}** · tools: ' + ', '.join(f"{x['label']} ({fmt(x['prompts'])} prompts)" for x in S['tools']))
@@ -674,6 +742,13 @@ def main():
         f" ({x['tokens'] // max(1, x['prompts']):,} per prompt), {str(x['first'] or '-')[:10]} to {str(x['last'] or '-')[:10]}" for x in S['tools']))
     t_ = S['totals']
     w(f"Totals: {fmt(t_['prompts'])} prompts ({fmt(t_['typed'])} typed), {fmt(t_['sessions'])} sessions, ~{fmt(t_['hours'])} active hours, {t_['days']} days, {fmt(t_['words_typed'])} words typed.")
+    if wall_hours:
+        w(f"Side by side: on one clock {fmt(wall_hours)} h with a prompt in flight; sessions summed {fmt(agent_hours)} h"
+          f" (ran side by side x{parallel_x}). Fields: wall_hours, agent_hours, parallel_x.")
+    if work_mix:
+        other = dict(work_mix).get('other', 0)
+        w('Work mix (% of typed prompts, by keywords; field work_mix): ' + ', '.join(f'{k} {v}%' for k, v in work_mix)
+          + (f' · most prompts matched no kind (other {other}%): a rough guide only' if other >= 50 else ''))
     w('Months: ' + ' '.join(f"{r[0]}:{sum(r[1:])}" for r in S['months']) + (' · lead changes: ' + ', '.join(f"{x['label']} {LABEL[x['from_tool']]}→{LABEL[x['to_tool']]}" for x in switches) if switches else ''))
     if S['months_backfill']:
         w(f"Estimated turns from Desktop metadata (transcripts cleaned up): {S['months_backfill']}")
@@ -725,10 +800,20 @@ def main():
         w(f"Topics counted{' (starter themes, no-folder chats only: write WORK/topics.json for theirs)' if starter else ''}: {topics}")
     if notes:
         w('Notes: ' + ' | '.join(sorted(set(notes))))
+    if projects:
+        w('')
+        w('## Projects: ranked by active hours, then prompts (share = % of all active hours; stats.json projects[])')
+        w('| id | hours | prompts | months | share |')
+        w('|---|---|---|---|---|')
+        span = lambda pj: f"{MON[int(pj['first_month'][5:]) - 1]}–{MON[int(pj['last_month'][5:]) - 1]} ({pj['months_active']})" if pj['first_month'] else '-'
+        for pj in projects[:10]:
+            sh = pj['share_hours_pct']
+            w(f"| {pj['id']} | {pj['hours']} | {fmt(pj['prompts'])} | {span(pj)} | {'-' if sh is None else str(sh) + '%'} |")
     w('')
     w('## PRIVATE: real project names (never write these anywhere, not even in profile.json: use the id p1, p2...)')
+    w('Show the user "codename ← folder" in chat at the pick, so they can confirm or rename; never in a file.')
     for pj in projects[:10]:
-        w(f"- {pj['id']} `{pj['key']}`: {pj['prompts']} prompts {pj['by']}, {pj['months'][0][5:]}–{pj['months'][-1][5:]}, ~{pj['hours']}h, words: {', '.join(pj['distinctive'][:5])}")
+        w(f"- {pj['id']} ← `{pj['key']}` · {', '.join(f'{LABEL.get(t, t)} {n}' for t, n in pj['by'].items())} · words: {', '.join(pj['distinctive'][:5])}")
     if side['n']:
         w(f"- {side['n']} small projects (<10 prompts): {side['prompts']} prompts → 'Side Quests'")
     w(f"- no-folder / scratch chats: {scratch} prompts · their top words (life-topic material): {', '.join(k for k, _ in scratch_words.most_common(15))}")

@@ -5,6 +5,7 @@ Paths are macOS first. Linux is usually the same under `~`. On Windows, `~` is `
 
 ## Contents
 - Bundled collectors (Tier 1 agents, extras)
+- Coverage audit: proving the scripts read what is there
 - Long tail: detected, no collector yet
 - Discovery: tools nobody listed
 - Reading a discovered tool (spec)
@@ -35,6 +36,24 @@ All collectors write `rows/<tool>.json` with the same shape (`lib.empty_source`)
 `prompts[{t, s, proj, w, p, img, k, f, sw, bro, no, pol, q, h, hit?}]`, `sessions[{s, proj, start, end, active, sub}]`,
 `usage{day:{model:[in, out, cache_read, cache_write]}}`, `tools{name:n}`, `events{name:n}`, `extra{}`, `notes[]`.
 Prompt text never reaches the rows: `lib.features()` turns it into counts and a content-word list.
+
+The collector names in the first column are the keys the kickoff's `sources` answer and `collect_all.py --only` use.
+
+## Coverage audit: proving the scripts read what is there
+
+Run it in step 2, before you trust any number. Put `summary.md`'s `Coverage per tool` line next to `detect.py`'s files,
+size and dates for each source that is in, and flag:
+- a lot on disk but little read: hundreds of MB or more, or 100+ files, yet a few hundred prompts or fewer;
+- tokens per prompt above about 1M (token logs were read, the prompts were not);
+- `detect.py` dates reaching months that the coverage dates don't;
+- a `Notes:` line saying something was skipped, or a source with 0 prompts.
+
+For each flag, find the cause before moving on: run `probe.py` on one or two of that tool's biggest and newest files
+(key and column names only) and compare with the tool's row above. A missing decompressor or tool: ask in one plain
+line to install it. Prompts in files the bundled reader doesn't read: write a spec for just those files under a new
+tool key (`cursor_chat`; never read a file twice) and rerun `collect_all.py`. Two rounds at most. Whatever is still
+short gets one honest line in the receipt ("Cursor looks undercounted: its newer chats use a format I can't read
+yet").
 
 ## Long tail: detected, no collector yet
 
@@ -78,7 +97,7 @@ Many hits are not AI history (a tool's own debug logs). Judge from the name and 
 
 ## Reading a discovered tool (spec)
 
-After the user says yes:
+After the user says yes (a discovered tool gets its own yes/no line at the kickoff):
 1. `python3 SKILL/scripts/probe.py <one file>` prints its key or column names and types, never values.
 2. Write `WORK/specs/<tool>.json`. `SKILL/scripts/collect/generic.py` has the full format; the common shapes:
 

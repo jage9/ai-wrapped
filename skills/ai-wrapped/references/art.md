@@ -5,93 +5,168 @@ object, shot as a dreamlike long exposure on a dark ground. The deck recolours e
 in the card's palette (`thermal`, `violet`, `ember`, `infrared`, `indigo`, `blaze`, `mint`; luminance → palette ramp),
 so the source colours don't matter. What matters is one clear subject, contrast, silhouette, glow and grain.
 
-You write the briefs. `SKILL/scripts/gen_art.py` only runs them.
+You write the briefs. `SKILL/scripts/gen_art.py` checks them, runs or records the pictures, and keeps the manifest.
 
 ## Which keys get art
 
-- **`proj-1` … `proj-5`**: the `projects` card (and the summary's thumbnails), one per codename.
-- **`archetype`:** one object that *is* the persona, from its title and its habit (a night-shift lamp, a red pen for
-  "Professional Second-Guesser"). The card uses it automatically; without it the card shows the house `fistbump`.
-- **`whew`:** this person at the end of their year, from their top habit (a laptop asleep on a pile of takeout boxes,
-  a desk lamp left on at dawn). Without it the card shows the bundled picture every deck shares.
-- **`topic-1` …** for the `moonlighting` rows, and **any key a wildcard names** in its `art` field. Make these
-  whenever art is on: they are the most personal pictures in the deck.
-- **Everything else is fixed:** the cover band, `flag` / `die` / `heartbreak` (complicated), `taximeter` (tokens),
-  `cash` (api_cost) and `flame` (streak) come from the bundled house objects. The palette
-  per card is assigned by the template.
+Every key below gets a picture made for this person. `gen_art.py --missing --work WORK` lists the ones still open.
 
-A key with no picture falls back to an abstract house tile, so never wait on art. Point `profile.json → art` at each
-file you made (`{"proj-1": "art/proj-1.png"}`, paths relative to WORK).
+- **`archetype`:** one object that *is* the persona, from its title and its habit (a night-shift lamp, a red pen for
+  "Professional Second-Guesser").
+- **`whew`:** this person at the end of their year, from their top habit (a laptop asleep on a pile of takeout boxes,
+  a desk lamp left on at dawn).
+- **`proj-1` … `proj-5`**: the `projects` card and the summary thumbnails, one per codename (up to 5).
+- **`topic-1` …** for the `moonlighting` rows, when that card is in the lineup.
+- **Each wildcard's own `art` key**, when the wildcard is in the lineup.
+- **Fixed, never briefed:** the cover band, `flag` / `die` / `heartbreak` (complicated), `taximeter` (tokens), `cash`
+  (api_cost) and `flame` (streak). A wildcard that names one of these needs nothing.
+
+## No silent fallback
+
+Every required key ends with a file or a reason in `WORK/art/manifest.json`:
+
+```json
+{"proj-1": {"method": "host-tool", "file": "art/proj-1.png", "reason": null, "from": 3},
+ "proj-4": {"method": "stock", "file": "art/proj-4.svg", "reason": null, "from": 6,
+            "source": "https://…", "license": "CC BY 4.0", "author": "…", "query": "paper boat"},
+ "topic-2": {"method": "library", "file": null, "reason": "image cap hit, stock search off", "from": null}}
+```
+
+- `method`: `host-tool`, `codex-cli`, `gemini-cli`, `stock`, `drawn` or `library`.
+- Only `gen_art.py` writes it (`--record`, `--stylize`, or a Codex CLI run). Never edit it by hand.
+- `build.py` reads it, so `profile.json → art` needs nothing. Add a key there only to override a picture.
+- `check.py` fails when a required key has neither a file nor a reason. The receipt shows the user "custom pictures
+  n/m" with the method. A failed job records nothing and prints `FAILED: KEY`; never move on as if it worked.
 
 ## The ladder
 
-Take the first rung that works. When some jobs fail, fill each missing key from a lower rung.
-
-1. **Codex image generation**
-   - `python3 SKILL/scripts/gen_art.py --check` must report `image_gen_ready: true` (a ChatGPT login; API-key logins
-     can't generate images).
-   - **Ask the user first** (the kickoff does). Each image uses roughly 3–5× the quota of a normal turn; a deck's worth
-     can hit the daily image cap on Plus. Up to 3 run at a time, 240 s timeout each, one retry: a few minutes in all.
-   - Only the prompt text (the frame plus your brief) goes to OpenAI, through the user's own Codex. No stats, names
-     or files.
-2. **Your own image tool**, when Codex is missing, not logged in with ChatGPT, or declined. Run
-   `python3 SKILL/scripts/gen_art.py jobs.json --prompts` for the exact prompts, send each to your tool and save the
-   result as `<out>/<key>.png`.
-3. **The bundled library**, `SKILL/assets/art/` (`index.json` maps each key to `{file, kind, suggested_palette,
-   fits}`). Use it when nothing else can draw, or for any key that failed. For project art these are generic stand-ins;
-   never present them as made for the user.
-
-## Running Codex
-
 ```bash
-python3 SKILL/scripts/gen_art.py jobs.json WORK/art     # --timeout 240 --parallel 3 are the defaults
+python3 SKILL/scripts/gen_art.py --work WORK --check          # add --json for machines, --no-probe to skip the test
 ```
 
-Before anything is sent, `gen_art.py` scans every brief against the private project words in `WORK/stats.json`
-(`--work WORK` if it isn't the default) and refuses a brief that hits, without printing the word. Rewrite that brief.
+It prints seven rungs with a status each, then the one next action. Take the first rung that works. When a key fails,
+try it on the next rung down; the library is last.
 
-`jobs.json`:
+### 1. Your own image tool (best)
+
+- **Codex** (`host: codex`; `CODEX_THREAD_ID` or `CODEX_SANDBOX` is set): the built-in `image_gen.imagegen` tool, or
+  write `$imagegen <prompt>`. Search your tools for "image" first if it is hidden. It needs a ChatGPT login (Plus or
+  higher). Never run `gen_art.py jobs.json` here: a second Codex inside the sandbox has no network, so every job fails.
+  After each picture: `gen_art.py --work WORK --record KEY --latest --method host-tool --from N`. `--latest` takes the
+  newest PNG under `$CODEX_HOME/generated_images` (default `~/.codex`) from the last 30 minutes, prefers this
+  session's folder, and refuses a picture already recorded for another key. So make one, record one.
+- **Claude Code, Cursor, OpenCode:** any image tool or image MCP in your tool list (names or descriptions like
+  `generate_image`, image, gpt-image, imagen, nano-banana, flux, fal, replicate, seedream).
+- **Gemini CLI:** the nanobanana extension's image tool, if it is in your tool list.
+- Outside Codex, save the file and record it: `--record KEY --file PATH --method host-tool --from N`.
+
+### 2. The Codex CLI from `gen_art.py` (outside Codex only)
+
+`--check` runs a real one-picture test (up to 90 s, kept for 12 h in `WORK/art/probe.json`) when Codex is installed and
+signed in with ChatGPT. A login alone proves nothing. When it says YES:
+
+```bash
+python3 SKILL/scripts/gen_art.py WORK/art/jobs.json --work WORK     # --timeout 240 --parallel 3 are the defaults
+```
+
+- One `codex exec --enable image_generation` per job, stdin closed, one retry. Up to 3 at a time: a few minutes in all.
+- It finds the image in the job's temp folder, or in the `generated_images` session folder its log names. It never
+  guesses. Logs go to `WORK/art/logs/<key>.attempt<N>.log`.
+- Each picture made lands in `WORK/art/<key>.png` and the manifest (`codex-cli`). A `timeout` usually means the image
+  cap or a slow queue; usage or rate-limit messages mean the quota is spent. Stop and go down the ladder; don't loop.
+- Each image costs roughly 3–5× a normal turn, and Plus has a daily image cap. The kickoff asks before any of this.
+
+### 3. Another CLI that draws
+
+Gemini CLI with the nanobanana extension (`gemini` on the PATH and a `~/.gemini/extensions/*nanobanana*` folder).
+`--check` can't test it offline, so treat it as "if it works": for each prompt,
+`gemini --yolo -p '/generate "PROMPT"'`, find the new PNG it saved (often `./nanobanana-output/`), then
+`--record KEY --file PATH --method gemini-cli --from N`. It needs its own Gemini API key.
+
+### 4. Offer to set up Codex
+
+When rungs 1–3 can't draw, ask the user once (the kickoff may have asked already; `answers.art_setup`):
+
+> Do you have ChatGPT Plus or higher? I can set up Codex to draw your pictures: install it with
+> `npm i -g @openai/codex`, then you sign in with `codex login`.
+
+Record the answer with `next.py`. On yes, run the install yourself; the user signs in in their own terminal. Never sign
+in for them and never touch their credentials. Then run `--check` again: rung 2 tests it. On no, go down.
+
+### 5. A stock photo + the house gradient map
+
+Only when the user said yes to online search (`answers.stock` is true).
+
+- **Search words are generic:** plain object words from the brief ("paper boat", "desk lamp"). Never a project,
+  codename, person, company, place or anything from their prompts.
+- **Where:** your own web search or fetch tool, the Openverse API
+  (`https://api.openverse.org/v1/images/?q=WORDS&license=cc0,pdm,by`, no key) or Wikimedia Commons.
+- **Licences:** only CC0, public domain, or CC BY (keep the author's name). Never BY-SA, NC or ND, never "all rights
+  reserved", never a photo whose licence you can't see.
+- **Pick:** one clear object, plain background, no people's faces, no text or logos in frame. Download a medium size
+  (under 4 MB).
+
+```bash
+python3 SKILL/scripts/gen_art.py --work WORK --stylize KEY --file PHOTO --palette ember \
+  --source URL --license "CC BY 4.0" --author "NAME" --query "paper boat" --from N
+```
+
+It checks the licence (and the author for CC BY), leak-scans the search words, and writes `WORK/art/KEY.svg`: a square
+1024×1024 SVG with the photo embedded as base64 (resized to 1024 px JPEG when `sips` exists) under a filter that turns
+it to luminance and maps dark → light onto the palette's stops (`--palette` takes a house name or 2–6 hex stops, dark
+to light). The manifest keeps `source`, `license`, `author` and `query`; `build.py` puts CC BY credits in the share
+text. Tell the user which pictures are stock photos.
+
+### 6. Draw it yourself (SVG)
+
+Always possible. Write a simple SVG: square `viewBox`, one object, flat shapes in greys (dark ground, mid-grey object,
+light highlights), because the deck recolours by brightness. No text, no scripts, no `on…` handlers, no links out
+(only `#id` and `data:image/` references). Then `--record KEY --file KEY.svg --method drawn --from N`; an unsafe SVG is
+refused with the reason.
+
+### 7. Bundled pictures, last
+
+`--record KEY --reason "why"` (method `library`). The card then shows an abstract house tile or the shared house
+picture. Use it only when no rung above could make that key, say why in plain words, and tell the user. These are never
+presented as made for them.
+
+## Jobs, prompts and `from`
+
+```bash
+python3 SKILL/scripts/gen_art.py WORK/art/jobs.json --prompts --work WORK   # [{key, from, prompt}], runs nothing
+```
+
+`WORK/art/jobs.json`:
 
 ```json
 [
-  {"key": "proj-1", "brief": "a paper boat sailing across a sheet of graph paper"},
-  {"key": "proj-2", "brief": "a tangle of headphone cables tied into a loose bow"},
-  {"key": "topic-1", "brief": "a cast-iron pan with a single egg, steam curling up"}
+  {"key": "proj-1", "from": 3, "brief": "a paper boat sailing across a sheet of graph paper"},
+  {"key": "whew", "from": 0, "brief": "a desk lamp still on beside a cold cup of tea at dawn"},
+  {"key": "topic-1", "from": 6, "brief": "a cast-iron pan with a single egg, steam curling up"}
 ]
 ```
 
-- **`key`:** lowercase letters, digits, `-` and `_`; it names the output, `OUT_DIR/<key>.png`.
-- **`frame`:** optional; defaults to `dreamlike`, the only house frame.
-
-What the script does:
-
-- It runs `codex exec --enable image_generation -s workspace-write --skip-git-repo-check -C <tmpdir> '$imagegen …' < /dev/null`,
-  one temporary folder per job, stdin closed (Codex otherwise waits on it forever).
-- It finds the image in this order: the PNG Codex saved in the job's tmpdir; a new PNG under
-  `${CODEX_HOME:-~/.codex}/generated_images/` in the session folder named in that job's log; the only new PNG there,
-  if exactly one appeared. If no image is clearly that job's, the job fails; it never guesses.
-- Logs go to `OUT_DIR/logs/<key>.attempt<N>.log`. Stdout ends with
-  `{"ok": [{key, file, source, seconds, attempts}], "failed": [{key, reason, logs}]}`; exit 0 only when every job worked.
-- It never reads `auth.json` or any other Codex file; it only lists PNG names under `generated_images`.
-
-When a job fails, read its log. A `timeout` usually means the image cap or a slow queue. Usage or rate-limit messages
-mean the quota is spent: stop generating and use the library for the rest; don't loop.
+- **`key`:** lowercase letters, digits, `-` and `_`.
+- **`from`:** the `profile.insights` index the picture is about. Every brief comes from an insight, so the pictures are
+  about this person: a habit, a number, a phrase from their data (the 2 a.m. sessions, the 40 "try again"s, the month
+  voice took over). A brief that could fit anyone is not done yet.
+- **`brief`:** required; an empty one is refused. `frame` is optional and defaults to `dreamlike`.
+- Every brief is leak-scanned against the private project words in `WORK/stats.json` before anything is printed or
+  sent. A brief that hits is refused without printing the word: rewrite it.
 
 ## The frame
 
-`FRAMES["dreamlike"]` in `SKILL/scripts/gen_art.py` is the source of truth. The prompt starts with the preamble
-*"$imagegen Use your image generation tool to create ONE square image, then save it in the current directory as
-`<key>.png` (copy the generated file here)."*, then:
+`FRAMES["dreamlike"]` in `SKILL/scripts/gen_art.py` is the source of truth. `--prompts` gives each image tool this:
 
 > Image brief: {brief}, rendered as a dreamlike, ethereal photograph: the subject partly dissolves into soft blurred gradient light, long-exposure ghosting trails, heavy film grain, glowing edges, abstract and moody, single subject centred and clearly recognisable, plain dark background, high contrast between subject and background. No text, no letters, no logos, no numbers anywhere.
 
-and ends: *"Reply only with the saved filename."* Don't add glossy, 3D, chrome or holographic styles; the cards moved
-away from them.
+The Codex CLI run (rung 2) wraps it in a preamble that tells that Codex to save `<key>.png` in its folder. Don't add
+glossy, 3D, chrome or holographic styles; the cards moved away from them.
 
 ## Writing briefs
 
-Work from the codename, its hint and the aggregates in summary.md (habits, hours, months) only. A brief is the one
-thing that leaves the machine, so it never draws on real project names, repo contents or anything from PRIVATE beyond
+Work from the codename, its hint, the insight and the aggregates in summary.md (habits, hours, months) only. A brief
+is text that leaves the machine, so it never draws on real project names, repo contents or anything from PRIVATE beyond
 what the codename already says.
 
 - **Turn the story into an object you can hold.** A billing dashboard: *"a pocket calculator wrapped in a ribbon of
@@ -102,7 +177,7 @@ what the codename already says.
 - **10–20 words**, object recognisable. The frame already handles light, grain and background; don't repeat style words.
 - **Vary the subjects** across the deck: not three screens, not three robots.
 
-What never goes in a brief, because it leaves the machine and the deck gets shared:
+What never goes in a brief or a search, because it leaves the machine and the deck gets shared:
 
 - text, logos, brands, readable UI, country flags;
 - the user's name, company, repo, client, product or anyone else's name; faces or likenesses of real people;
@@ -110,3 +185,9 @@ What never goes in a brief, because it leaves the machine and the deck gets shar
 
 Before you send a job, check each brief: can someone picture it in one second? Is it free of text and names? Could the
 user read it aloud without wincing? Any "no" means rewrite it.
+
+## Privacy
+
+`gen_art.py` lists PNG names under `generated_images` and copies only the picture it records. It never opens
+`auth.json`, `accounts/`, `private/` or any other Codex or Gemini file, and refuses a credential-looking path. Only
+briefs and stock search words leave the machine, each one leak-scanned first.

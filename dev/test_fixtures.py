@@ -47,7 +47,7 @@ def main():
         work = home / '.ai-wrapped' / str(year)
         print(f'\n{name}')
         chat = [str(home / 'Downloads' / f) for f in ('conversations.json', 'claude-export.zip', 'MyActivity.json')] if name == 'extras-only' else []
-        r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year)] + (['--chat'] + chat if chat else []),
+        r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year), '--no-answers-ok'] + (['--chat'] + chat if chat else []),
                            capture_output=True, text=True, env=env_for(home), timeout=300)
         errs = [l for l in r.stdout.splitlines() if l.strip().startswith('ERR')]
         check('all collectors ran', not errs and r.returncode == 0, errs or r.stderr[-300:])
@@ -91,29 +91,65 @@ def main():
     print('\ncheck.py (squad)')
     work = FIX / 'squad' / '.ai-wrapped' / str(year)
     S = json.loads((work / 'stats.json').read_text())
-    good = dict(name='Sam', tone='spicy', lineup=['cover', 'tally', 'projects', 'whew', 'summary'],
-                codenames={'p1': dict(title='Soup Season', hint='a pantry app that became a lifestyle')},
-                archetype=dict(title='Head of Night Shift', line='Late again.', habit='late'),
-                copy=dict(tally=dict(headline=f"{S['totals']['prompts']:,} prompts. Busy year."), whew=dict(headline='Whew.')))
+    old_style = dict(name='Sam', tone='spicy', lineup=['cover', 'tally', 'projects', 'whew', 'summary'],
+                     codenames={'p1': dict(title='Soup Season', hint='a pantry app that became a lifestyle')},
+                     archetype=dict(title='Head of Night Shift', line='Late again.', habit='late'),
+                     copy=dict(tally=dict(headline=f"{S['totals']['prompts']:,} prompts. Busy year."), whew=dict(headline='Whew.')))
+    # a valid 0.1.3 profile: this run's run_id, 8 insights that point into stats.json, a reason for every card left out
+    good = dict(json.loads(json.dumps(old_style)), run_id=S['run_id'], pick=old_style['lineup'],
+                insights=[dict(fact=f"{S['totals'][k]:,} {k}", data_ref=f'totals.{k}', why='the size of the year')
+                          for k in ('prompts', 'typed', 'sessions', 'hours', 'days', 'words_typed', 'images', 'sessions_estimated')],
+                dropped={c: 'data too thin' for c in S['eligible'] if c not in old_style['lineup']} | {'wildcards': 'kept it short for the test'})
+    answers = dict(version=1, asked=True, why_not=None, name='Sam', sources='all', tone='spicy', real_names=False, art=False,
+                   github=False, focus=None, story=None, pick=None, export=None, recorded={})
 
-    def run_check(prof):
+    def run_check(prof, ans=answers):
         (work / 'profile.json').write_text(json.dumps(prof))
-        r = subprocess.run([sys.executable, str(SCRIPTS / 'check.py'), '--work', str(work)], capture_output=True, text=True)
+        (work / 'answers.json').unlink(missing_ok=True)
+        if ans is not None:
+            (work / 'answers.json').write_text(json.dumps(ans))
+        r = subprocess.run([sys.executable, str(SCRIPTS / 'check.py'), '--work', str(work)], capture_output=True, text=True,
+                           env=dict(os.environ, AIW_NO_NEXT='1'))
         return r.returncode, r.stdout
     rc, out = run_check(good)
     check('good profile passes', rc == 0, out[-300:])
-    for label, mutate in [
-        ('private folder name in copy', lambda p: p['copy']['whew'].update(headline='Moonbase never shipped.')),
-        ('unbleeped swear', lambda p: p['copy']['whew'].update(headline='What the shit.')),
-        ('made-up number', lambda p: p['copy']['whew'].update(headline='98,765 reasons.')),
-        ('real folder as codename key', lambda p: p['codenames'].update({'moonbase': dict(title='X')})),
-        ('ineligible card', lambda p: p['lineup'].insert(1, 'github')),
-        ('bad wildcard ref', lambda p: (p.setdefault('wildcards', []).append(dict(id='w', primitive='big_number', data_ref='nope.x', headline='Hi')), p['lineup'].insert(1, 'w'))),
+    rc, out = run_check(old_style)
+    check('an old-style profile (no run_id, insights, dropped) fails with plain messages',
+          rc == 1 and 'run_id is None' in out and 'profile.insights has 0 entries' in out and 'is eligible but not in the lineup' in out, out[-300:])
+    for label, mutate, want in [
+        ('private folder name in copy', lambda p: p['copy']['whew'].update(headline='Moonbase never shipped.'), 'real project folder'),
+        ('unbleeped swear', lambda p: p['copy']['whew'].update(headline='What the shit.'), 'unbleeped swear'),
+        ('made-up number', lambda p: p['copy']['whew'].update(headline='98,765 reasons.'), 'not found in stats.json'),
+        ('real folder as codename key', lambda p: p['codenames'].update({'moonbase': dict(title='X')}), 'key must be a project id'),
+        ('ineligible card', lambda p: p['lineup'].insert(1, 'github'), "card 'github' is not eligible"),
+        ('bad wildcard ref', lambda p: (p.setdefault('wildcards', []).append(dict(id='w', primitive='big_number', data_ref='nope.x', headline='Hi')),
+                                        p['lineup'].insert(1, 'w')), "data_ref 'nope.x' not found"),
+        ('stale run_id', lambda p: p.update(run_id='0000000'), 'written for other data'),
+        ('too few insights', lambda p: p.update(insights=p['insights'][:3]), 'needs 8+'),
+        ('insight ref not in stats', lambda p: p['insights'][0].update(data_ref='totals.nope'), "data_ref 'totals.nope' is not a path"),
+        ('eligible card dropped silently', lambda p: p['dropped'].pop(next(c for c in S['eligible'] if c not in p['lineup'])), 'is eligible but not in the lineup'),
+        ('26 cards', lambda p: p.update(lineup=['cover'] + ['tally'] * 23 + ['whew', 'summary']), 'max 25'),
     ]:
         bad = json.loads(json.dumps(good)); mutate(bad)
         rc, out = run_check(bad)
-        check(f'check.py rejects: {label}', rc == 1, out[-200:])
+        check(f'check.py rejects: {label}', rc == 1 and want in out, out[-200:])
+    rc, out = run_check(good, ans=None)
+    check('check.py rejects: no answers.json', rc == 1 and 'answers.json is missing' in out, out[-200:])
+    rc, out = run_check(good, ans=dict(answers, asked=False))
+    check('check.py rejects: kickoff not asked', rc == 1 and 'were not asked' in out, out[-200:])
+    rc, out = run_check(good, ans=dict(answers, art=True))
+    check('check.py rejects: custom art on, no picture or reason', rc == 1 and 'no picture and no reason for archetype, whew, proj-1' in out, out[-200:])
+    rc, out = run_check(dict(good, dropped={k: v for k, v in good['dropped'].items() if k != 'wildcards'}))
+    check('no wildcard and no reason: a warning, not an error', rc == 0 and 'no wildcards' in out, out[-200:])
+    rc, out = run_check(dict(good, pick=['cover'] + ['tally'] * 19 + ['whew', 'summary']))
+    check('a pick over 20: a warning (film runs long)', rc == 0 and 'film runs long' in out, out[-200:])
+    bad = json.loads(json.dumps(good)); bad['codenames']['p1']['title'] = next(pj['key'] for pj in S['projects'] if pj['id'] == 'p1').replace('-', ' ').title()
+    rc, out = run_check(bad, ans=dict(answers, real_names=True))
+    check('real_names: a named project may show its real name', rc == 0, out[-200:])
+    rc, out = run_check(bad)
+    check('made-up names: the same title is a leak', rc == 1 and 'real project folder' in out, out[-200:])
     (work / 'profile.json').unlink()
+    (work / 'answers.json').unlink(missing_ok=True)
 
     print('\ndiscovery + specs (squad)')
     home = FIX / 'squad'
@@ -132,7 +168,7 @@ def main():
         fields=dict(time='created_at', words='words', seconds='seconds', app='app'))))
     (specs / 'sneaky.json').write_text(json.dumps(dict(tool='sneaky', label='X', kind='chat', format='sqlite', table='messages',
         files='~/Library/Application Support/Telegram Desktop/chats/messages.sqlite', fields=dict(time='ts', text='text'))))
-    r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year)],
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year), '--no-answers-ok'],
                        capture_output=True, text=True, env=env_for(home), timeout=300)
     S = json.loads((work / 'stats.json').read_text())
     by = {t['key']: t for t in S['tools']}
@@ -144,7 +180,7 @@ def main():
     blob = '\n'.join(p.read_text(errors='ignore') for p in work.rglob('*') if p.is_file())
     check('voice text column and messages never read', 'VOICE TEXT CANARY' not in blob and 'MESSAGING CANARY' not in blob)
     shutil.rmtree(specs)
-    r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year), '--skip', 'opencode'],
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year), '--no-answers-ok', '--skip', 'opencode'],
                        capture_output=True, text=True, env=env_for(home), timeout=300)
     keys = [t['key'] for t in json.loads((work / 'stats.json').read_text())['tools']]
     check(f'no stale rows after specs removed and --skip opencode: {keys}', 'nova' not in keys and 'opencode' not in keys)
@@ -161,8 +197,36 @@ def main():
     check('empty home -> thin', json.loads(r.stdout)['thin'] is True)
     r = subprocess.run([sys.executable, str(SCRIPTS / 'probe.py'), str(FIX / 'solo-codex' / '.codex' / 'auth.json')], capture_output=True, text=True)
     check('probe refuses auth.json', 'refused' in r.stdout)
+    print('\nthe run flow (next.py)')
+    flow_checks(year)
     print(f"\n{'ALL PASS' if not fails else f'{fails} FAILED'}")
     sys.exit(1 if fails else 0)
+
+
+def flow_checks(year):
+    """The steps an agent must not skip: ask first, never reuse an old run, the right host for pictures."""
+    home = FIX / 'duel'
+    work = home / '.ai-wrapped' / str(year)
+    shutil.rmtree(work, ignore_errors=True)
+    run = lambda script, *args, env=None: subprocess.run([sys.executable, str(SCRIPTS / script), *args], capture_output=True, text=True,
+                                                         env=env or env_for(home), encoding='utf-8', errors='replace')
+    r = run('detect.py', '--work', str(work))
+    check('detect ends with the kickoff and the ask rule', 'STEP 1/9' in r.stdout and 'ASK NOW' in r.stdout and 'END YOUR TURN' in r.stdout, r.stdout[-300:])
+    r = run('collect_all.py', '--work', str(work), '--year', str(year))
+    check('collect refuses before the kickoff is answered (exit 3)', r.returncode == 3 and 'STEP 1/9' in r.stdout, r.returncode)
+    r = run('next.py', '--work', str(work), '--record', 'kickoff', json.dumps(dict(asked=False, sources='all', tone='spicy', real_names=False, art=True)))
+    check('asked:false needs a reason', r.returncode != 0 and 'why_not' in (r.stdout + r.stderr))
+    r = run('next.py', '--work', str(work), '--record', 'kickoff', json.dumps(dict(asked=True, sources='all', tone='spicy', real_names=False, art=False)))
+    check('a good kickoff moves to step 2', r.returncode == 0 and 'STEP 2/9' in r.stdout, r.stdout[-200:])
+    (work / 'profile.json').write_text('{"run_id": "old"}')
+    r = run('detect.py', '--work', str(work))
+    prev = list(work.glob('previous-*/profile.json'))
+    check('a new run moves the old one to previous-*/', bool(prev) and not (work / 'profile.json').exists() and not (work / 'answers.json').exists())
+    r = run('next.py', '--work', str(work), '--tweak')
+    check('--tweak brings it back', (work / 'profile.json').exists())
+    r = run('gen_art.py', '--work', str(work), '--check', '--no-probe', env=env_for(home, CODEX_THREAD_ID='t', CODEX_SANDBOX='seatbelt', CODEX_SANDBOX_NETWORK_DISABLED='1'))
+    check('inside Codex: own image tool, never a nested codex exec', 'host: codex' in r.stdout and 'USE rung 1' in r.stdout, r.stdout[:300])
+    shutil.rmtree(work, ignore_errors=True)
 
 
 def history_checks(work, e, by):

@@ -72,20 +72,35 @@ the user didn't use.
 
 ## Codenames
 
-Each project in summary.md's PRIVATE section gets a playlist-style `title` and a short `hint`, written from its
-distinctive words, months, hours and share. A codename says **what the project is**, with a twist from how it went,
-so the owner recognizes it in one second and a stranger smiles: use the folder name and distinctive words to work out
-what it is (a website, a sleep app, a bot), then say it in other words. A mood title that could be any project ("The
-Extended Cut", "Back by Popular Demand", "Summer on Fast Forward") is the failure to avoid.
+Each top project in summary.md's PRIVATE section gets a playlist-style `title` and a short `hint`. The rule: **what it
+is, plus a twist.** The owner should recognise the project in one second; a stranger should smile.
 
-- "The Recipe App Nobody Ordered" / "shipping next week since March" (a cooking app, many months, never done)
-- "The Sleep App That Kept Me Up" / "built mostly after 2 a.m." (a sleep tracker, late nights)
-- "A Bot That Orders My Lunch" / "three weeks for one sandwich" (a small automation, one burst)
-- "Weather Report for Mars" / "it rains code" (a weather app with a strange twist)
+1. **Work out what it is** from the folder name, its distinctive words and its hint: a budgeting app, a sleep tracker,
+   a lunch bot, a personal website, a scraper.
+2. **Say it in other words** than the folder uses: a folder called `budget-app` becomes "Ledger", never "Budget".
+3. **Add one twist** from how it went: its months, hours, share of the year, late nights, a burst, a project that
+   never ended.
 
-Keep these out, because the codename is the only thing standing between the project and the public: no token from the
-real folder name, its repo, product or company, in any language, spelling or initials; no real product or company
-names in titles. Under 10 prompts rolls into "Side Quests". `check.py` warns when two titles share a first word.
+| What it is | Title | Hint |
+|---|---|---|
+| a budgeting app | Ledger Gremlin | counts every coffee, twice |
+| a recipe app | The Recipe App Nobody Ordered | shipping next week since March |
+| a sleep tracker | The Sleep App That Kept Me Up | built mostly after 2 a.m. |
+| a lunch-ordering bot | Lunch Bot, Overqualified | three weeks for one sandwich |
+| a personal website | Homepage Under Renovation | redesigned every month since June |
+| a price-watching scraper | Price Watcher on Night Shift | checks the shelves while you sleep |
+| a small browser game | Snake Game With a Plot | the side quest that ate August |
+| a weather app | Weather Report for Mars | it rains code |
+
+The failure to avoid is a mood title that could be any project: "Midnight Director", "The Extended Cut", "Back by
+Popular Demand", "Summer on Fast Forward". If the owner would ask "which one is that?", rewrite it.
+
+At the pick, the chat shows the user privately "codename ← your folder" so they can confirm or rename; that map never
+goes in a file. Keep these out, because the codename is the only thing standing between the project and the public:
+no token from the real folder name, its repo, product or company, in any language, spelling or initials; no real
+product or company names in titles. Under 10 prompts rolls into "Side Quests". `check.py` warns when two titles share
+a first word. When the user chose real names at the kickoff, the titles are their real names, tidied ("recipe-box" →
+"Recipe Box"), and the hint still carries the twist.
 
 ## Archetype
 

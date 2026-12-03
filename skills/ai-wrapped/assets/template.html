@@ -941,7 +941,7 @@ const CARDS = {
   <div data-in="2"><div class="sub">${C('streak', 'headline', 1) || 'Longest relationship you had this year.'}</div>${b.prompts ? `<div class="fine" style="margin-top:2.4cqw">${C('streak', 'note') || `Busiest day: ${b.weekday} ${b.label}, ${fmt(b.prompts)} prompts.`}</div>` : ''}</div>`}; },
 
  /* projects: the wall from the still (when there are more than five), then the top five as a list */
- projects: () => { const row = (p, i) => `<div class="row" data-in="${(WALL ? 3 : 1) + i}"><span class="i">${i + 1}</span>${slotArt('proj-' + p.n, i, PALS[i % 4])}<span class="t">${esc(p.title)}${p.hint ? `<span class="s">${esc(p.hint)}</span>` : ''}</span></div>`;
+ projects: () => { const row = (p, i) => `<div class="row" data-in="${(WALL ? 3 : 1) + i}"><span class="i">${i + 1}</span>${slotArt('proj-' + p.n, i, PALS[i % 4])}<span class="t">${esc(p.title)}${p.hint ? `<span class="s">${esc(p.hint)}</span>` : ''}${p.span ? `<span class="s" style="opacity:.6">${esc(p.span)}${p.share != null ? ` · ${p.share}% of your ${p.share_of}` : ''}</span>` : ''}</span></div>`;
   const list = (b) => `<div class="list" data-in="${b}"><div class="hd x h2">${C('projects', 'headline') || `Your top ${TOPK} projects`}</div>${PROJ.slice(0, TOPK).map(row).join('')}</div>`;
   if (!WALL) return {f: 1, pal: 'infrared', tint: '#FF8A7A', ms: 7400, list: true, beats: [0, ...PROJ.slice(0, TOPK).map((_, i) => 700 + i * 600)], html: list(0)};
   return {f: 1, pal: 'infrared', tint: '#FF8A7A', ms: 10000, fid: 'projects', beats: [0, 700, 3700, 4500, 5100, 5700, 6300, 6900], html: `

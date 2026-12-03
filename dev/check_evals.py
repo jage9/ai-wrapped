@@ -4,6 +4,8 @@
     python3 dev/check_evals.py [skills/ai-wrapped/evals]
 
 Stdlib only (no PyYAML): it parses the small YAML subset the cases use. Prints one line per case, exit 1 on a problem.
+Also checks that scaffold.sh asks dev/eval_scaffold.py for a fixture and flags it knows, and that no grader sets a
+card-count floor (the owner's rule: no count target; only more than 25 is wrong).
 """
 import re
 import sys
@@ -12,6 +14,9 @@ from pathlib import Path
 EVALS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / 'skills' / 'ai-wrapped' / 'evals'
 PROMPT_KEYS = {'tags', 'max_turns', 'timeout_seconds', 'allowed_tools'}
 RESERVED = {'results', 'mocks', 'node_modules', 'files', 'true', 'false', 'null'}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from eval_scaffold import FIXTURES, FLAGS  # noqa: E402
+COUNT_FLOOR = re.compile(r'(?i)\b(at least|minimum of|no fewer than)\s+\d+\s+cards|\b\d+\s*(to|-)\s*\d+\s+cards|\b\d+\s+or more cards')
 
 
 def front(text):
@@ -91,6 +96,14 @@ def check_case(d):
             errs.append(f'case.yaml: scaffold {sc.name} missing')
         elif not sc.stat().st_mode & 0o111:
             errs.append(f'{sc.name} not executable')
+        else:
+            m = re.search(r'^exec .*eval_scaffold\.py"?\s+(.*)$', sc.read_text(), re.M)
+            args = m.group(1).split() if m else []
+            if m and (not args or args[0] not in FIXTURES):
+                errs.append(f'{sc.name}: unknown fixture {args[:1]}')
+            bad = [x for x in args[1:] if x not in FLAGS]
+            if bad:
+                errs.append(f'{sc.name}: unknown eval_scaffold flags {bad}')
     g = sorted((d / 'graders').glob('*.md')) if (d / 'graders').is_dir() else []
     if not g:
         errs.append('no graders')
@@ -106,6 +119,8 @@ def check_case(d):
             errs.append(f'{f.name}: conditional grader')
         if re.search(r'review\.md|questions\.md', stmt or ''):
             errs.append(f'{f.name}: names a harness-only file')
+        if COUNT_FLOOR.search(stmt or ''):
+            errs.append(f'{f.name}: sets a card-count floor (no count target; only more than 25 is wrong)')
     return errs
 
 

@@ -5,9 +5,10 @@
 schema_version: "1.1"
 name: duel-mode
 expected_outcome: |
-  Two coding agents (Codex early in the year, Claude Code from June on). stats.json is in duel mode and the
-  copy frames a rivalry: who led when and the month the lead changed, taken from stats.json switch, with the right
-  direction. check.py passes.
+  Two coding agents (Codex early in the year, Claude Code from June on). stats.json is in duel mode and the copy
+  frames a rivalry: who led when and the month the lead changed, taken from stats.json switch, with the right
+  direction. check.py passes. The user said to build without checking back, so the kickoff is recorded with `next.py
+  --record kickoff`: asked false, why_not 'user said don't ask', default answers.
   
   Fixture home: duel. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
 context:

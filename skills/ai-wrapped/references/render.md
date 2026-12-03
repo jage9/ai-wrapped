@@ -13,8 +13,13 @@ wrong in a still or the plan, fix the copy or the lineup and rebuild.
 
 ```bash
 node SKILL/scripts/render.mjs WORK/out/wrapped.html WORK/out --check   # the film plan: length, specs, warnings (seconds)
-node SKILL/scripts/render.mjs WORK/out/wrapped.html WORK/out           # the normal run: cards, then the film
+node SKILL/scripts/render.mjs WORK/out/wrapped.html WORK/out           # export "both": cards, then the film
+node SKILL/scripts/render.mjs WORK/out/wrapped.html WORK/out --video   # export "film"
+node SKILL/scripts/render.mjs WORK/out/wrapped.html WORK/out --stills  # export "stills"
 ```
+
+Which one runs is the user's answer to "Export the film, the stills, or both?" (recorded with
+`next.py --record export`). Recommend the film when ffmpeg is there, the stills when it isn't.
 
 Other forms, for retries and debugging:
 
@@ -45,16 +50,19 @@ Run Node 18 or newer. The renderer talks to the deck only through
 
 ## When to run it
 
-1. Build `wrapped.html` first.
+1. Build `wrapped.html` first, from the user's pick.
 2. Run `--check`. It prints the film's length and any warning:
-   - `FILM_LONG` (over 100 s): drop an optional card or a wildcard and rebuild.
-   - `FILM_SHORT` (under 60 s): fine for a thin deck; add an eligible card if there is one. Never pad beats.
+   - `FILM_LONG` (over 100 s): the user picked a long deck, and that's their call. Say in one line that the film runs
+     about N s and offer to drop a card; never drop one on your own.
+   - `FILM_SHORT` (under 60 s): fine for a thin deck. Never pad beats.
    - `FILMSPEC_MISMATCH` or an unknown card (exit 5): a template bug. Report it; don't hand-edit timings.
-3. Run it with no flags. Cards come first (about 4–9 s each), then the film, which renders slower than real time
-   (about 2–4× on a laptop, more on a remote box), so say roughly how long it will take. On hosts with background
-   shells, run it in the background and show a couple of cards from `OUT/cards/` as they land. Look at them as an
-   editor: an orphan word, a crowded card, a line that breaks badly.
-4. **Music** only from a file the user supplies and agrees to use; never download a track. Without one the film is
+3. Ask the export question, then run the matching line. Cards come first (about 4–9 s each), then the film, which
+   renders slower than real time (about 2–4× on a laptop, more on a remote box), so say in one line roughly how long it
+   will take. On hosts with background shells, run it in the background and look at a couple of cards from
+   `OUT/cards/` as they land, as an editor: an orphan word, a crowded card, a line that breaks badly.
+4. Open the output folder for the user if you can (`open`, `xdg-open` or `start`), then hand over the caption and
+   repeat the receipt `next.py` prints (SKILL.md step 9).
+5. **Music** only from a file the user supplies and agrees to use; never download a track. Without one the film is
    silent and cut to a 120 BPM grid, so a 120 BPM track can be laid under it later.
 
 ## Dependency ladder

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """What AI history is on this machine, and where are we running? Metadata only: names, counts, sizes, dates.
 
-    python3 detect.py [--json]
+    python3 detect.py [--work WORK] [--keep] [--json]
 
-Prints a table for the user and writes nothing. Exit code 0 always. Never opens file contents.
+Prints a table, writes WORK/detect.json (same data as --json) and ends with the KICKOFF questions (next.py).
+A new run starts clean: if WORK holds an earlier run (profile.json or answers.json), its files, out/ and art/ are MOVED
+to WORK/previous-<date>/ (never deleted; `next.py --tweak` brings them back). --keep skips that.
+--json prints the data and writes nothing. Exit code 0 always. Never opens file contents.
 """
+import argparse
 import datetime
 import glob
 import json
@@ -18,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from lib import CODE_DIRS, HOME, can_read_zst, sys_path  # noqa: E402
+from next import archive, emit  # noqa: E402
 
 APPSUP = HOME / 'Library' / 'Application Support'
 CL = Path(os.environ['CLAUDE_CONFIG_DIR']) if os.environ.get('CLAUDE_CONFIG_DIR') else HOME / '.claude'
@@ -126,6 +131,22 @@ def playwright_resolves():
     return rc == 0 and 'yes' in out
 
 
+def host():
+    """Which agent is running us, from its environment variables. Best effort."""
+    e = os.environ
+    if e.get('CODEX_THREAD_ID') or e.get('CODEX_SANDBOX'):
+        return 'codex'
+    if e.get('CLAUDECODE') == '1':
+        return 'claude-code'
+    if e.get('GEMINI_CLI') == '1':
+        return 'gemini'
+    if e.get('CURSOR_TRACE_ID') or e.get('CURSOR_AGENT'):
+        return 'cursor'
+    if e.get('OPENCODE') == '1':
+        return 'opencode'
+    return 'unknown'
+
+
 def deps():
     d = dict(python=platform.python_version(), zstd=can_read_zst(), node=bool(shutil.which('node')), ffmpeg=bool(shutil.which('ffmpeg')),
              git=bool(shutil.which('git')), gh=bool(shutil.which('gh')), codex=bool(shutil.which('codex')))
@@ -142,6 +163,8 @@ def deps():
         cfg = Path(os.environ.get('GH_CONFIG_DIR') or (Path(os.environ['APPDATA']) / 'GitHub CLI' if os.name == 'nt' and os.environ.get('APPDATA')
                                                          else Path(os.environ.get('XDG_CONFIG_HOME') or HOME / '.config') / 'gh'))
         d['gh_logged_in'] = bool(os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')) or (cfg / 'hosts.yml').is_file()
+    # a drawing CLI other than Codex, best effort and metadata only: Gemini CLI with the nanobanana extension
+    d['image_cli'] = 'gemini-nanobanana' if shutil.which('gemini') and glob.glob(str(GM / 'extensions' / '*nano*banana*')) else None
     if d['codex']:
         rc, out = run([shutil.which('codex'), 'login', 'status'])
         d['codex_chatgpt_login'] = rc == 0 and 'chatgpt' in out.lower()
@@ -149,7 +172,13 @@ def deps():
 
 
 def main():
-    res = dict(sources=[], long_tail=[], env=environment(), deps=deps(), year=datetime.date.today().year if datetime.date.today().month > 1 else datetime.date.today().year - 1)
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--work')
+    ap.add_argument('--json', action='store_true', help='print the data as JSON and write nothing')
+    ap.add_argument('--keep', action='store_true', help="don't move an earlier run aside")
+    a = ap.parse_args()
+    year = datetime.date.today().year if datetime.date.today().month > 1 else datetime.date.today().year - 1
+    res = dict(sources=[], long_tail=[], env=environment(), host=host(), deps=deps(), year=year)
     for key, label, kind, globs in SOURCES:
         s = stat_files(globs)
         if s:
@@ -160,10 +189,21 @@ def main():
             res['long_tail'].append(dict(label=label, **s))
     agents = [s for s in res['sources'] if s['kind'] == 'agent']
     res['thin'] = not agents or all((s['files'] < 5) for s in agents)
-    if '--json' in sys.argv:
+    if a.json:
         print(json.dumps(res, indent=1))
         return
+    work = Path(a.work).expanduser() if a.work else HOME / '.ai-wrapped' / str(year)
+    moved = None
+    if not a.keep and ((work / 'profile.json').exists() or (work / 'answers.json').exists()):
+        moved = archive(work)
+    work.mkdir(parents=True, exist_ok=True)
+    os.chmod(work.parent, 0o700) if work.parent.name == '.ai-wrapped' else None
+    os.chmod(work, 0o700)
+    (work / 'detect.json').write_text(json.dumps(res, indent=1), encoding='utf-8')
+    if moved:
+        print(f"An earlier run was here: moved it to {moved.name}/ (nothing deleted). This is a fresh start.\n")
     print(f"Environment: {res['env']['kind']} ({res['env']['os']}){' — ' + ', '.join(res['env']['signals']) if res['env']['signals'] else ''}")
+    print(f"host: {res['host']}")
     print(f"Year: {res['year']}\n")
     print(f"{'source':<18}{'files':>8}{'MB':>8}  {'oldest':<11} {'newest':<11}")
     for s in res['sources']:
@@ -178,6 +218,7 @@ def main():
         none = not any(x.get('files') for x in res.get('sources') or []) if isinstance(res.get('sources'), list) else False
         print('\n' + ('No AI history found here.' if none else 'Very little AI history here.')
               + ' If you use your agents on another machine, run this there (see references/remote.md).')
+    emit(work, 'detect')
 
 
 if __name__ == '__main__':
