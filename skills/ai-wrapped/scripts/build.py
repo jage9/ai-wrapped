@@ -41,8 +41,8 @@ def is_image(p):
         return False
     return head.startswith(IMAGE_MAGIC) or (head[:4] == b'RIFF' and head[8:12] == b'WEBP')
 
-CREDIT = 'Make your own AI Wrapped · npx aiwrapped'
-SHARE_CREDIT = 'make your own: npx aiwrapped · github.com/technonium/ai-wrapped'
+CREDIT = 'Make your own AI Wrapped · npx my-ai-wrapped'
+SHARE_CREDIT = 'make your own: npx my-ai-wrapped · github.com/technonium/ai-wrapped'
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 DATA_URI = re.compile(r'data:[a-z/+-]+;base64,[A-Za-z0-9+/=]+')
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npx aiwrapped: copies the AI Wrapped skill onto this machine so your coding agent can run it.
+// npx my-ai-wrapped: copies the AI Wrapped skill onto this machine so your coding agent can run it.
 // No dependencies, no install scripts, no network calls, nothing read from your history. It only copies files:
 //   ~/.ai-wrapped/skill/                 always
 //   ~/.claude/skills/ai-wrapped/         if Claude Code is installed (CLAUDE_CONFIG_DIR respected)
@@ -16,7 +16,7 @@ const HOME = homedir();
 const REPO = 'github.com/technonium/ai-wrapped';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
-  console.log(`npx aiwrapped: installs the AI Wrapped skill, then your agent makes your Wrapped.\n\nPaste into Claude Code, Codex or any agent:\n  Run npx aiwrapped and make my AI Wrapped.\n\n${REPO}`);
+  console.log(`npx my-ai-wrapped: installs the AI Wrapped skill, then your agent makes your Wrapped.\n\nPaste into Claude Code, Codex or any agent:\n  Run npx my-ai-wrapped and make my AI Wrapped.\n\n${REPO}`);
   process.exit(0);
 }
 
