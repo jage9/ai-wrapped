@@ -1,0 +1,20 @@
+{
+  "note": "Tool colours for charts, legends and chips. main = the line and the label; dark/light = the ends of a stacked bar. Tools not listed take the next unused 'spare' colour.",
+  "tools": {
+    "claude":      {"main": "#FF8A50", "dark": "#FF6A2C", "light": "#FFC07A"},
+    "codex":       {"main": "#A99BFF", "dark": "#5B5BF0", "light": "#D4CCFF"},
+    "gemini":      {"main": "#7FA6FF", "dark": "#3A5FD9", "light": "#C2D4FF"},
+    "antigravity": {"main": "#7FA6FF", "dark": "#3A5FD9", "light": "#C2D4FF"},
+    "cursor":      {"main": "#F2EFE8", "dark": "#9A968E", "light": "#FFFFFF"},
+    "opencode":    {"main": "#8FF0A8", "dark": "#2FB36A", "light": "#D2FADC"},
+    "copilot":     {"main": "#4AD6E0", "dark": "#1C8E99", "light": "#B4F1F5"},
+    "cline":       {"main": "#FFD36B", "dark": "#C8902A", "light": "#FFEDB8"},
+    "grok":        {"main": "#EAF6FF", "dark": "#8DA3B5", "light": "#FFFFFF"}
+  },
+  "spare": [
+    {"main": "#FF9AD5", "dark": "#C2457E", "light": "#FFD4EC"},
+    {"main": "#CDEB6E", "dark": "#86A821", "light": "#EEF7A6"},
+    {"main": "#FF8A7A", "dark": "#C2262E", "light": "#FFC9C0"},
+    {"main": "#B9AEFF", "dark": "#4D2FD6", "light": "#E4DEFF"}
+  ]
+}

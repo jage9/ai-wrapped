@@ -1,0 +1,13 @@
+{
+  "name": "ai-wrapped",
+  "version": "0.1.0",
+  "description": "A Spotify-Wrapped-style deck of your year with AI coding agents, made from your own local history. Nothing is uploaded.",
+  "author": {
+    "name": "Harshit Chaudhari",
+    "url": "https://harshitchaudhari.com"
+  },
+  "homepage": "https://github.com/technonium/ai-wrapped",
+  "repository": "https://github.com/technonium/ai-wrapped",
+  "license": "MIT",
+  "keywords": ["wrapped", "year-in-review", "claude-code", "codex", "stats"]
+}

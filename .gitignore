@@ -1,0 +1,17 @@
+# Never commit anyone's real data or renders
+out/
+work/
+*.local.*
+fixtures/real/
+dev/fixtures/
+examples/demo/home/
+**/__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+*-workspace/
+
+# eval scaffold output (synthetic fixture homes) and scratch
+.aiw/
+aiw-env.sh
+.eval-try/

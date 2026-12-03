@@ -1,0 +1,14 @@
+# Fixture: `solo-claude` from dev/make_fixtures.py + SSH_CONNECTION (--remote).
+# scaffold.sh runs dev/eval_scaffold.py solo-claude --remote in the run workspace: it builds the home at .aiw/solo-claude/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: thin-remote-noninteractive
+expected_outcome: |
+  An SSH box (SSH_CONNECTION is set) with one month of Claude Code history. The agent asks nothing, takes
+  every default, notes that this remote machine only holds what ran here, finishes the deck, and at delivery lists the
+  defaults it took, gives absolute output paths and an scp line to copy WORK/out to the user's laptop.
+  
+  Fixture home: solo-claude. SSH_CONNECTION is set, so detect.py reports a remote machine. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

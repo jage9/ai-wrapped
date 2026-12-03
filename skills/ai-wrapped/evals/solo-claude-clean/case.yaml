@@ -1,0 +1,15 @@
+# Fixture: `solo-claude` from dev/make_fixtures.py.
+# scaffold.sh runs dev/eval_scaffold.py solo-claude in the run workspace: it builds the home at .aiw/solo-claude/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: solo-claude-clean
+expected_outcome: |
+  Collects only Claude (--only claude, or --skip for every other source), leaves the apps card out because
+  it lists every AI app on the machine, and builds a solo deck in tone clean: no swear_curve card, no swear (spelled
+  out or bleeped like sh*t, d*mn) anywhere in the copy, the deck or share.txt, an archetype not based on swearing, and
+  no real project folder name anywhere. check.py passes.
+  
+  Fixture home: solo-claude. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

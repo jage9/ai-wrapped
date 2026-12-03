@@ -1,0 +1,27 @@
+{
+  "name": "aiwrapped",
+  "version": "0.1.0",
+  "description": "Your year with AI, Spotify Wrapped style. Installs the AI Wrapped skill for your coding agent; everything is made on your machine and nothing is uploaded.",
+  "bin": {
+    "aiwrapped": "bin/aiwrapped.mjs"
+  },
+  "files": [
+    "bin/",
+    "skills/ai-wrapped/SKILL.md",
+    "skills/ai-wrapped/assets/",
+    "skills/ai-wrapped/references/",
+    "skills/ai-wrapped/scripts/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["ai-wrapped", "wrapped", "year-in-review", "claude-code", "codex", "agent-skill", "skills"],
+  "author": "Harshit Chaudhari (https://harshitchaudhari.com)",
+  "homepage": "https://github.com/technonium/ai-wrapped",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/technonium/ai-wrapped.git"
+  },
+  "bugs": "https://github.com/technonium/ai-wrapped/issues",
+  "license": "MIT"
+}

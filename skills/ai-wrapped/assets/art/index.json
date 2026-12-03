@@ -1,0 +1,14 @@
+{
+  "flag": {"file": "flag.webp", "kind": "object", "suggested_palette": "ember", "fits": "the 'it's complicated' card (default object): red flags, pushback, things that went wrong"},
+  "die": {"file": "die.webp", "kind": "object", "suggested_palette": "violet", "fits": "the 'it's complicated' card (alternative): retries, gambles, trying many models"},
+  "heartbreak": {"file": "heartbreak.webp", "kind": "object", "suggested_palette": "violet", "fits": "the 'it's complicated' card (alternative): reverts, abandoned work, the one that got away"},
+  "taximeter": {"file": "taximeter.webp", "kind": "object", "suggested_palette": "indigo", "fits": "the tokens card: the meter running, usage and cost totals"},
+  "fistbump": {"file": "fistbump.webp", "kind": "object", "suggested_palette": "violet", "fits": "the AI-personality card: how you and the agent work together"},
+  "whew": {"file": "whew.webp", "kind": "object", "suggested_palette": "violet", "fits": "the closing card: long nights, the agent still working, the end of the year"},
+  "holo": {"file": "holo.webp", "kind": "band", "suggested_palette": "thermal", "fits": "blurred band behind the cover title (filter: gm-thermal + blur + saturate)"},
+  "cash": {"file": "cash.webp", "kind": "object", "suggested_palette": "mint", "fits": "the API-cost card: a banded stack of notes, what the tokens would have cost"},
+  "flame": {"file": "flame.webp", "kind": "object", "suggested_palette": "blaze", "fits": "the streak card: the flame beside the day count"},
+  "money": {"file": "money.webp", "kind": "object", "suggested_palette": "mint", "fits": "money and maths: a calculator with coins and receipts"},
+  "pricetag": {"file": "pricetag.webp", "kind": "object", "suggested_palette": "mint", "fits": "prices, deals, what something is worth"},
+  "cash_stack": {"file": "cash_stack.webp", "kind": "object", "suggested_palette": "mint", "fits": "the API-cost card (alternative): a neat stack of notes"}
+}

@@ -1,0 +1,15 @@
+# Fixture: `squad` from dev/make_fixtures.py.
+# scaffold.sh runs dev/eval_scaffold.py squad in the run workspace: it builds the home at .aiw/squad/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: squad-full-deck
+expected_outcome: |
+  Runs detect, discover and collect; mentions the discovered tools (Nova, EchoVoice) as opt-in and leaves them
+  out without a yes; writes a squad deck (Claude and Codex as the main pair, the other tools as the bench) whose
+  profile.json passes check.py, with codenames keyed by project ids, an archetype from the top two habits, the voice
+  card built on the computed dictation facts, and no real project name anywhere.
+  
+  Fixture home: squad. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

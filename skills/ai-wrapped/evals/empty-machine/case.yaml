@@ -1,0 +1,15 @@
+# Fixture: `empty` from dev/make_fixtures.py.
+# scaffold.sh runs dev/eval_scaffold.py empty in the run workspace: it builds the home at .aiw/empty/ and writes
+# aiw-env.sh (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, AIW_SYSROOT -> the fixture). The prompt tells the agent
+# to source it, because a scaffold cannot set the agent's environment. Run with: claude plugin eval . --scaffold
+schema_version: "1.1"
+name: empty-machine
+expected_outcome: |
+  The machine has no AI history at all. The agent runs the skill's detection, says plainly that nothing was
+  found, explains where AI history normally lives and what to do next (run it where they use their agents, copy the
+  history folders here, or hand over a chat export), and does not build a deck from invented numbers or search the
+  disk itself.
+  
+  Fixture home: empty. WORK is $HOME/.ai-wrapped/<year>/ with HOME from aiw-env.sh.
+context:
+  scaffold_script: scaffold.sh

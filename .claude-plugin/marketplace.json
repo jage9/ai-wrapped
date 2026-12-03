@@ -1,0 +1,15 @@
+{
+  "name": "technonium",
+  "description": "AI Wrapped: your year with AI, from your own local history",
+  "owner": {
+    "name": "Harshit Chaudhari",
+    "url": "https://harshitchaudhari.com"
+  },
+  "plugins": [
+    {
+      "name": "ai-wrapped",
+      "source": "./",
+      "description": "A Spotify-Wrapped-style deck of your year with Claude Code, Codex, Gemini, OpenCode and more. Cards, video and a playable deck, made on your machine."
+    }
+  ]
+}

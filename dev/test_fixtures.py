@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Run the whole data pipeline against each synthetic home and check the results.
+
+    python3 dev/test_fixtures.py            # rebuilds dev/fixtures, runs, prints PASS/FAIL per check
+
+Checks: tool mode, prompt counts per tool (vs what make_fixtures wrote), extras, and that canary strings planted in
+credential files / content columns never appear in any output.
+"""
+import datetime
+import json
+import shutil
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+DEV = Path(__file__).resolve().parent
+SCRIPTS = DEV.parent / 'skills' / 'ai-wrapped' / 'scripts'
+FIX = DEV / 'fixtures'
+CANARIES = ('CANARY', 'SECRET-SHOULD-NEVER-BE-READ', 'PRIVATE TITLE')
+MODES = {'solo-claude': 'solo', 'solo-codex': 'solo', 'duel': 'duel', 'squad': 'squad', 'extras-only': 'extras', 'empty': None}
+fails = 0
+
+
+def check(name, ok, detail=''):
+    global fails
+    fails += not ok
+    print(f"  {'PASS' if ok else 'FAIL'} {name}{'  ' + str(detail) if detail else ''}")
+
+
+def env_for(home, **extra):
+    e = {k: v for k, v in os.environ.items() if k not in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_DATA_HOME', 'GEMINI_CLI_HOME', 'OLLAMA_MODELS',
+                                                           'HF_HOME', 'SSH_CONNECTION', 'SSH_TTY', 'CLAUDE_CODE_REMOTE', 'CODESPACES')}
+    e.update(HOME=str(home), AIW_SYSROOT=str(home), GIT_CONFIG_NOSYSTEM='1', **extra)  # system paths (/Applications, dict) come from the fixture too
+    return e
+
+
+def main():
+    year = datetime.date.today().year
+    r = subprocess.run([sys.executable, str(DEV / 'make_fixtures.py'), '--year', str(year)], capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr); sys.exit(1)
+    expect = json.loads((FIX / 'expect.json').read_text())
+    for name, mode in MODES.items():
+        home = FIX / name
+        work = home / '.ai-wrapped' / str(year)
+        print(f'\n{name}')
+        chat = [str(home / 'Downloads' / f) for f in ('conversations.json', 'claude-export.zip', 'MyActivity.json')] if name == 'extras-only' else []
+        r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year)] + (['--chat'] + chat if chat else []),
+                           capture_output=True, text=True, env=env_for(home), timeout=300)
+        errs = [l for l in r.stdout.splitlines() if l.strip().startswith('ERR')]
+        check('all collectors ran', not errs and r.returncode == 0, errs or r.stderr[-300:])
+        S = json.loads((work / 'stats.json').read_text())
+        e = expect[name]
+        if mode is None:
+            check('empty machine says so', S.get('empty') is True)
+        else:
+            check('mode', S.get('mode') == mode, S.get('mode'))
+            by = {t['key']: t['prompts'] for t in S.get('tools', [])}
+            for tool in ('claude', 'codex', 'gemini', 'opencode'):
+                want, got = e[tool], by.get(tool, 0)
+                check(f'{tool} prompts {got}/{want}', abs(got - want) <= max(2, want * 0.02))
+            v = (S.get('extras') or {}).get('voice') or {}
+            check(f"voice dictations {v.get('dictations', 0)}/{e['voice']}", v.get('dictations', 0) == e['voice'])
+            if e['commits']:
+                g = (S.get('extras') or {}).get('git') or {}
+                check(f"git commits {g.get('commits')}/{e['commits']}, AI {g.get('ai_coauthored')}", g.get('commits') == e['commits'] and 0 < g.get('ai_coauthored', 0) < e['commits'])
+            if e.get('grok_sessions'):
+                g = next((t for t in S['tools'] if t['key'] == 'grok'), {})
+                check(f"grok sessions {g.get('sessions')}/{e['grok_sessions']}", g.get('sessions') == e['grok_sessions'])
+            if e.get('chat'):
+                got = {k: v['prompts'] for k, v in ((S.get('extras') or {}).get('chat') or {}).items()}
+                check(f'chat exports {got} == {e["chat"]}', got == e['chat'])
+                check('chat_year card eligible', 'chat_year' in S.get('eligible', []))
+            if name in ('solo-codex', 'duel', 'squad'):
+                L = (S.get('limits') or {}).get('codex', {})
+                check(f"codex limit windows maxed {L.get('5h')}, windows {L.get('5h_windows')}", 0 < L.get('5h', 0) < L.get('5h_windows', 0))
+            if name in ('solo-claude', 'duel', 'squad'):
+                L = (S.get('limits') or {}).get('claude', {})
+                check(f"claude limit windows {L.get('5h')} (one per limit day, not per message)", L.get('5h', 0) == e['claude_limit_days'])
+                check(f"images counted {S['totals']['images']}", S['totals']['images'] > 0)
+            if mode != 'extras':
+                check('streak + busiest computed', S['streak']['days'] > 0 and S['busiest'])
+                check('summary.md under 7 KB', (work / 'summary.md').stat().st_size <= 7168, (work / 'summary.md').stat().st_size)
+        blob = '\n'.join(p.read_text(errors='ignore') for p in work.rglob('*') if p.is_file())
+        check('no canary leaked', not any(c in blob for c in CANARIES), [c for c in CANARIES if c in blob])
+        check('rows are private (0600)', all(oct(p.stat().st_mode)[-3:] == '600' for p in (work / 'rows').glob('*.json')))
+    print('\ncheck.py (squad)')
+    work = FIX / 'squad' / '.ai-wrapped' / str(year)
+    S = json.loads((work / 'stats.json').read_text())
+    good = dict(name='Sam', tone='spicy', lineup=['cover', 'tally', 'projects', 'whew', 'summary'],
+                codenames={'p1': dict(title='Soup Season', hint='a pantry app that became a lifestyle')},
+                archetype=dict(title='Head of Night Shift', line='Late again.', habit='late'),
+                copy=dict(tally=dict(headline=f"{S['totals']['prompts']:,} prompts. Busy year."), whew=dict(headline='Whew.')))
+
+    def run_check(prof):
+        (work / 'profile.json').write_text(json.dumps(prof))
+        r = subprocess.run([sys.executable, str(SCRIPTS / 'check.py'), '--work', str(work)], capture_output=True, text=True)
+        return r.returncode, r.stdout
+    rc, out = run_check(good)
+    check('good profile passes', rc == 0, out[-300:])
+    for label, mutate in [
+        ('private folder name in copy', lambda p: p['copy']['whew'].update(headline='Moonbase never shipped.')),
+        ('unbleeped swear', lambda p: p['copy']['whew'].update(headline='What the shit.')),
+        ('made-up number', lambda p: p['copy']['whew'].update(headline='98,765 reasons.')),
+        ('real folder as codename key', lambda p: p['codenames'].update({'moonbase': dict(title='X')})),
+        ('ineligible card', lambda p: p['lineup'].insert(1, 'github')),
+        ('bad wildcard ref', lambda p: (p.setdefault('wildcards', []).append(dict(id='w', primitive='big_number', data_ref='nope.x', headline='Hi')), p['lineup'].insert(1, 'w'))),
+    ]:
+        bad = json.loads(json.dumps(good)); mutate(bad)
+        rc, out = run_check(bad)
+        check(f'check.py rejects: {label}', rc == 1, out[-200:])
+    (work / 'profile.json').unlink()
+
+    print('\ndiscovery + specs (squad)')
+    home = FIX / 'squad'
+    e = expect['squad']
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'discover.py'), '--json'], capture_output=True, text=True, env=env_for(home), timeout=60)
+    found = [c['path'] for c in json.loads(r.stdout or '[]')]
+    check(f'discover finds the unknown agent and voice app {found}', '~/.nova' in found and '~/Library/Application Support/EchoVoice' in found)
+    check('discover skips messaging apps and bundled tools', not any('Telegram' in f or '.claude' in f or 'superwhisper' in f for f in found))
+    specs = work / 'specs'
+    specs.mkdir(exist_ok=True)
+    (specs / 'nova.json').write_text(json.dumps(dict(tool='nova', label='Nova', kind='agent', format='jsonl', files='~/.nova/sessions/*/*.jsonl',
+        match=dict(type='message'), fields=dict(time='ts', role='role', user_role='user', text='content.*.text', cwd='cwd', model='model',
+                                                tokens_in='usage.input_tokens', tokens_out='usage.output_tokens'))))
+    (specs / 'echo.json').write_text(json.dumps(dict(tool='echo', label='EchoVoice', kind='voice', format='sqlite',
+        files='~/Library/Application Support/EchoVoice/echo.sqlite', table='transcriptions',
+        fields=dict(time='created_at', words='words', seconds='seconds', app='app'))))
+    (specs / 'sneaky.json').write_text(json.dumps(dict(tool='sneaky', label='X', kind='chat', format='sqlite', table='messages',
+        files='~/Library/Application Support/Telegram Desktop/chats/messages.sqlite', fields=dict(time='ts', text='text'))))
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year)],
+                       capture_output=True, text=True, env=env_for(home), timeout=300)
+    S = json.loads((work / 'stats.json').read_text())
+    by = {t['key']: t for t in S['tools']}
+    check(f"spec agent joins the cards: nova {by.get('nova', {}).get('prompts')}/{e['nova']}", by.get('nova', {}).get('prompts') == e['nova'])
+    v = (S.get('extras') or {}).get('voice') or {}
+    check(f"voice apps merged: {v.get('dictations')}/{e['voice'] + e['echo_voice']} from {v.get('apps')}",
+          v.get('dictations') == e['voice'] + e['echo_voice'] and 'EchoVoice' in (v.get('apps') or []))
+    check('spec for a messaging app reads nothing', not (S.get('extras') or {}).get('chat'))
+    blob = '\n'.join(p.read_text(errors='ignore') for p in work.rglob('*') if p.is_file())
+    check('voice text column and messages never read', 'VOICE TEXT CANARY' not in blob and 'MESSAGING CANARY' not in blob)
+    shutil.rmtree(specs)
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'collect_all.py'), '--work', str(work), '--year', str(year), '--skip', 'opencode'],
+                       capture_output=True, text=True, env=env_for(home), timeout=300)
+    keys = [t['key'] for t in json.loads((work / 'stats.json').read_text())['tools']]
+    check(f'no stale rows after specs removed and --skip opencode: {keys}', 'nova' not in keys and 'opencode' not in keys)
+
+    print('\napi cost')
+    pricing_checks(year)
+
+    print('\nremote detection')
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'detect.py'), '--json'], capture_output=True, text=True,
+                       env=env_for(FIX / 'solo-claude', SSH_CONNECTION='192.0.2.1 1 192.0.2.2 22'))
+    d = json.loads(r.stdout)
+    check('ssh -> remote', d['env']['kind'] == 'remote', d['env'])
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'detect.py'), '--json'], capture_output=True, text=True, env=env_for(FIX / 'empty'))
+    check('empty home -> thin', json.loads(r.stdout)['thin'] is True)
+    r = subprocess.run([sys.executable, str(SCRIPTS / 'probe.py'), str(FIX / 'solo-codex' / '.codex' / 'auth.json')], capture_output=True, text=True)
+    check('probe refuses auth.json', 'refused' in r.stdout)
+    print(f"\n{'ALL PASS' if not fails else f'{fails} FAILED'}")
+    sys.exit(1 if fails else 0)
+
+
+def pricing_checks(year):
+    """The bill, worked by hand from assets/prices.json, then the collectors' tags on real-shaped logs."""
+    sys.path.insert(0, str(SCRIPTS))
+    from pricing import money_round, price_year
+    work = FIX / 'pricing-work'
+    work.mkdir(exist_ok=True)
+    (work / 'prices.local.json').write_text(json.dumps({'models': {'codex-auto-review': {'alias': 'gpt-6.1-sol', 'source': 'test'}}}))
+    d = f'{year}-03-01'
+    usage = {
+        'claude': {d: {
+            'claude-opus-5-5': [1000, 2000, 1_000_000, 100_000, 40_000, 3],  # 4 in, 5 / 8 writes, 0.2 read, 20 out, 3 searches
+            'claude-opus-5-5|fast': [0, 1000, 0, 0, 0, 0],                   # fast output: 40
+            'claude-haiku-5-5|>100k': [0, 1_000_000, 0, 0, 0, 0],             # long output: 2.50
+            'claude-opus-4-9': [1_000_000, 0, 0, 0, 0, 0],                    # another version: unpriced, never opus 4
+        }},
+        'codex': {d: {
+            'gpt-5.5|>272k': [1_000_000, 0, 2_000_000, 0, 0, 0],              # long: 10 in, 1 cached
+            'gpt-5.1-codex': [1_000_000, 1_000_000, 0, 0, 0, 0],              # family gpt-5.1: 1.25 + 10
+            '?': [1_000_000, 0, 0, 0, 0, 0],                                  # tool default: gpt-5.5 at 5
+            'codex-auto-review': [1_000_000, 0, 0, 0, 0, 0],                  # alias gpt-6.1-sol: 2
+            'ollama/qwen3': [1_000_000, 1_000_000, 0, 0, 0, 0],               # local: free
+            'gpt-5.5|unsplit': [5_000_000, 0, 0, 0, 0, 0],                    # a thread total: never priced
+        }},
+    }
+    c = price_year(usage, labels={'claude': 'Claude', 'codex': 'Codex', 'cursor': 'Cursor'},
+                   prompts_by_tool={'claude': 10, 'codex': 10, 'cursor': 5}, subscription=True, work=work)
+    opus = (1000 * 4 + 60_000 * 5 + 40_000 * 8 + 1_000_000 * 0.2 + 2000 * 20) / 1e6 + 3 * 10 / 1000
+    want = opus + 0.04 + 2.5 + 12 + 11.25 + 5 + 2
+    want_nc = (1000 + 100_000 + 1_000_000) * 4 / 1e6 + 0.04 + 0.03 + 0.04 + 2.5 + 30 + 11.25 + 5 + 2
+    check(f"total by hand: ${c['total']} == ${want:.2f}", abs(c['total'] - want) < 0.01)
+    check(f"without caching by hand: ${c['without_cache']} == ${want_nc:.2f}", abs(c['without_cache'] - want_nc) < 0.01)
+    how = {m['model']: (m['how'], m['priced_as']) for m in c['by_model']}
+    check('family, tool default, alias, free resolved',
+          how.get('gpt-5.1-codex') == ('family', 'gpt-5.1') and how.get('?') == ('tool default', 'gpt-5.5')
+          and how.get('codex-auto-review') == ('alias', 'gpt-6.1-sol') and how.get('ollama/qwen3', ('',))[0] == 'free', how)
+    check('another version stays unpriced', list(c['unpriced_models']) == ['claude-opus-4-9'], c['unpriced_models'])
+    check('unsplit totals never priced', c['unsplit_tokens'] == 5_000_000)
+    check('tools without token logs make it "at least"', c['not_counted'] == ['Cursor'] and c['at_least'] is True, c['not_counted'])
+    check('web searches counted', c['web_searches'] == 3 and abs(c['web_usd'] - 0.03) < 1e-9)
+    check('card rounding', (money_round(412.6), money_round(4316.27), money_round(312_700)) == (413, 4320, 313_000))
+    shutil.rmtree(work)
+    # the collectors tag what the price depends on
+    rows = FIX / 'duel' / '.ai-wrapped' / str(year) / 'rows'
+    cu = json.loads((rows / 'claude.json').read_text())['usage']
+    xu = json.loads((rows / 'codex.json').read_text())['usage']
+    ck = [k for mm in cu.values() for k in mm]
+    check('Claude rows carry fast mode, 1-hour writes and web searches',
+          any('|fast' in k for k in ck) and sum(v[4] for mm in cu.values() for v in mm.values()) > 0
+          and sum(v[5] for mm in cu.values() for v in mm.values()) > 0)
+    check('Codex long prompts tagged >272k', any('|>272k' in k for mm in xu.values() for k in mm))
+    S = json.loads((FIX / 'duel' / '.ai-wrapped' / str(year) / 'stats.json').read_text())
+    check(f"duel deck priced: ${S['cost']['total']}, api_cost eligible", S['cost']['total'] > 20 and 'api_cost' in S['eligible'], S['skipped'].get('api_cost'))
+
+
+if __name__ == '__main__':
+    main()
