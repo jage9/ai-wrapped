@@ -136,6 +136,8 @@ def host():
     e = os.environ
     if e.get('CODEX_THREAD_ID') or e.get('CODEX_SANDBOX'):
         return 'codex'
+    if e.get('ANTIGRAVITY_AGENT') or e.get('ANTIGRAVITY_CONVERSATION_ID'):
+        return 'antigravity'
     if e.get('CLAUDECODE') == '1':
         return 'claude-code'
     if e.get('GEMINI_CLI') == '1':
@@ -168,6 +170,11 @@ def deps():
     if d['codex']:
         rc, out = run([shutil.which('codex'), 'login', 'status'])
         d['codex_chatgpt_login'] = rc == 0 and 'chatgpt' in out.lower()
+    # Antigravity CLI: `agy usage` prints quota lines only when signed in (no token file is read)
+    d['agy'] = bool(shutil.which('agy'))
+    if d['agy']:
+        rc, out = run([shutil.which('agy'), 'usage'], timeout=30)
+        d['agy_signed_in'] = rc == 0 and '%' in out
     return d
 
 

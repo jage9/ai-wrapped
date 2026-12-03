@@ -3,11 +3,12 @@
 
 Stdlib only. Every picture key ends with a file or an honest reason; nothing falls back silently.
 
-    gen_art.py --check [--work WORK] [--json] [--no-probe]
+    gen_art.py --check [--work WORK] [--json]
         The ladder, best first, and the one next action:
-        1 your own image tool (inside Codex: image_gen.imagegen; elsewhere any image tool or MCP in your list)
-        2 the Codex CLI from this script (outside Codex only, after a real one-picture probe, up to 90 s)
-        3 the Antigravity CLI (agy -p, its built-in generate_image tool)
+        1 your own image tool (inside Codex: image_gen.imagegen; inside Antigravity: generate_image; elsewhere any
+          image tool or MCP in your list)
+        2 the Codex CLI from this script (outside Codex, signed in with ChatGPT)
+        3 the Antigravity CLI from this script (agy -p; outside Antigravity, signed in)
         4 Gemini CLI with the nanobanana extension
         5 offer to set up Codex (the user says yes, the agent installs it, the user signs in)
         6 a stock photo + the house gradient map (only when answers.stock is true)
@@ -24,17 +25,23 @@ Stdlib only. Every picture key ends with a file or an honest reason; nothing fal
         the last 30 minutes. --reason records a bundled picture and why. M: host-tool, codex-cli, gemini-cli, stock,
         antigravity-cli, drawn or library.
 
-    gen_art.py --work WORK --stylize KEY --file PHOTO --palette NAME --source URL --license L [--author A]
-               --query "WORDS" [--from N]
-        Makes WORK/art/KEY.svg: the photo (base64) under a luminance gradient map in a house palette. Only CC0,
-        public domain or CC BY (with --author). The search words are leak-scanned.
+    gen_art.py --work WORK --stylize KEY --file PHOTO --source URL --license L [--author A] --query "WORDS" [--from N]
+        Makes WORK/art/KEY.svg: the photo (base64) in the house look (ghost trails, glow, deep darks, grain,
+        vignette), in greys; the deck maps it onto the card's palette like every other picture. Only CC0, public
+        domain or CC BY (with --author). The search words are leak-scanned.
 
     gen_art.py --missing --work WORK [--json]
         The picture keys this deck needs (required_art_keys) that have neither a file nor a reason yet.
 
-    gen_art.py jobs.json [OUT_DIR] [--work WORK] [--timeout 240] [--parallel 3]
-        Runs `codex exec` once per job (outside Codex only). OUT_DIR defaults to WORK/art. Each picture made is
-        recorded (method codex-cli); a failure records nothing and prints a FAILED line.
+    gen_art.py jobs.json [OUT_DIR] [--work WORK] [--engine auto|codex|agy] [--timeout 240] [--parallel 3]
+        Draws each job with the engines the user allowed (answers.engines, Codex first by default): `codex exec`
+        and/or `agy -p`, each given the same house prompt word for word. A job that fails on one engine moves to the
+        next; an engine that fails twice is dropped for the run. Each picture is checked (a real image, at least
+        512 px, near square) and recorded (method codex-cli or antigravity-cli); a job no engine could make prints
+        a FAILED line.
+
+    gen_art.py --work WORK --looked KEY[,KEY...]
+        After you looked at the pictures (one clear object, dark background, no text): marks them checked.
 
 check.py imports required_art_keys(stats, profile) from here, so both agree on the list.
 
@@ -78,19 +85,22 @@ FRAMES = {
     ),
 }
 
-# Only for the nested `codex exec` run: it tells that Codex where to save the picture.
-PREAMBLE = (
-    "$imagegen Use your image generation tool to create ONE square image, then save it in the "
-    "current directory as {key}.png (copy the generated file here). "
+# Only for the CLI engines: where to save the picture. The image prompt itself is image_prompt(), unchanged.
+WRAP = (
+    "{tag}Use your image generation tool to create ONE square image. Give the tool the prompt between the "
+    "<prompt> tags word for word: add nothing, remove nothing, change nothing. Then save the image as "
+    "{path} (copy the generated file there) and reply only with that path.\n<prompt>{prompt}</prompt>"
 )
-SUFFIX = " Reply only with the saved filename."
+ENGINES = {"codex": "codex-cli", "agy": "antigravity-cli"}          # engine -> manifest method
+ENGINE_NAMES = {"codex": "Codex", "agy": "Antigravity"}
+ENGINE_SLOTS = {"codex": 3, "agy": 2}                                # pictures at once per engine
+DEFAULT_ENGINES = ["codex", "agy"]                                   # Codex draws better; Antigravity is the backup
+MIN_SIDE = 512
 
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 METHODS = ("host-tool", "codex-cli", "antigravity-cli", "gemini-cli", "stock", "drawn", "library")
 LATEST_MAX_AGE = 30 * 60      # --latest: only a picture made in the last 30 minutes
-PROBE_TIMEOUT = 90            # --check: the one-image Codex CLI test
-PROBE_KEEP = 12 * 3600        # a passed probe is trusted this long (each probe spends image quota)
 TOOL_WORDS = ("generate_image, image, gpt-image, imagen, nano-banana, flux, fal, replicate, seedream, "
               "or an MCP server that makes images")
 
@@ -137,10 +147,12 @@ def emit_next(work, to_stderr=False):
 # ---------------------------------------------------------------- host
 
 def detect_host() -> str:
-    """Which agent runs us: codex, claude, gemini, cursor, opencode or unknown (best effort, env only)."""
+    """Which agent runs us: codex, antigravity, claude, gemini, cursor, opencode or unknown (best effort, env only)."""
     e = os.environ
     if e.get("CODEX_THREAD_ID") or e.get("CODEX_SANDBOX") or e.get("CODEX_SESSION_ID"):
         return "codex"
+    if e.get("ANTIGRAVITY_AGENT") or e.get("ANTIGRAVITY_CONVERSATION_ID"):
+        return "antigravity"
     if e.get("CLAUDECODE"):
         return "claude"
     if e.get("GEMINI_CLI"):
@@ -247,6 +259,60 @@ def sniff(path: Path):
         return "gif"
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "webp"
+    return None
+
+
+def image_size(path: Path):
+    """(width, height) from a PNG, JPEG, GIF or WebP header, or None. Reads only the header bytes."""
+    import struct
+    with open(path, "rb") as f:
+        b = f.read(64 * 1024)
+    try:
+        if b.startswith(b"\x89PNG\r\n\x1a\n"):
+            return struct.unpack(">II", b[16:24])
+        if b.startswith(b"GIF8"):
+            return struct.unpack("<HH", b[6:10])
+        if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+            if b[12:16] == b"VP8X":
+                return 1 + int.from_bytes(b[24:27], "little"), 1 + int.from_bytes(b[27:30], "little")
+            if b[12:16] == b"VP8L":
+                v = int.from_bytes(b[21:25], "little")
+                return 1 + (v & 0x3FFF), 1 + ((v >> 14) & 0x3FFF)
+            if b[12:16] == b"VP8 ":
+                w, h = struct.unpack("<HH", b[26:30])
+                return w & 0x3FFF, h & 0x3FFF
+        if b.startswith(b"\xff\xd8"):
+            i = 2
+            while i + 9 < len(b):
+                if b[i] != 0xFF:
+                    i += 1
+                    continue
+                m = b[i + 1]
+                if m in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    h, w = struct.unpack(">HH", b[i + 5:i + 9])
+                    return w, h
+                if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7:
+                    i += 2
+                    continue
+                i += 2 + struct.unpack(">H", b[i + 2:i + 4])[0]
+    except struct.error:
+        return None
+    return None
+
+
+def picture_problem(path: Path):
+    """None when a drawn picture is fit for a card: a real image, at least 512 px, near square. Else a plain reason."""
+    kind = sniff(path)
+    if not kind:
+        return "it is not an image (PNG, JPEG, WebP or GIF)"
+    size = image_size(path)
+    if not size:
+        return f"its size can't be read ({kind})"
+    w, h = size
+    if min(w, h) < MIN_SIDE:
+        return f"it is too small ({w}x{h}; at least {MIN_SIDE} px a side)"
+    if not 0.75 <= w / h <= 1.34:
+        return f"it is not square enough ({w}x{h})"
     return None
 
 
@@ -361,6 +427,10 @@ def record(work: Path, key: str, file=None, latest=False, reason=None, method=No
         if why:
             return fail(f"{src.name} refused: {why}. Nothing recorded.")
         method = method or "drawn"
+    else:
+        why = picture_problem(src)
+        if why:
+            return fail(f"{src.name} refused: {why}. Make it again as one square picture. Nothing recorded.")
 
     art = work / "art"
     art.mkdir(parents=True, exist_ok=True)
@@ -395,33 +465,12 @@ PUBLIC = re.compile(r"^(cc0|pdm|pd|public[\s-]?domain|cc[\s-]?0)(\s.*)?$", re.I)
 CC_BY = re.compile(r"^(cc[\s-]?)?by([\s-]?\d(\.\d)?)?$", re.I)
 
 
-def palettes() -> dict:
-    """The house gradient-map ramps, read from assets/template.html (const PAL), dark to light."""
-    text = (HERE.parent / "assets" / "template.html").read_text(encoding="utf-8")
-    block = re.search(r"const PAL = \{(.*?)\};", text, re.S)
-    pals = {m.group(1): re.findall(r"#[0-9a-fA-F]{6}", m.group(2))
-            for m in re.finditer(r"(\w+):\s*\[([^\]]*)\]", block.group(1) if block else "")}
-    if not pals:
-        raise ValueError("could not read the palettes from assets/template.html")
-    return pals
-
-
-def stops_for(palette: str) -> list:
-    pals = palettes()
-    if palette in pals:
-        return pals[palette]
-    stops = [s.strip() for s in palette.split(",")]
-    if 2 <= len(stops) <= 6 and all(re.fullmatch(r"#[0-9a-fA-F]{6}", s) for s in stops):
-        return stops
-    raise ValueError(f"--palette must be one of {', '.join(pals)} or 2 to 6 hex stops, dark to light (#141414,#c2262e,#ffd36b)")
-
-
-def gradient_svg(data: bytes, mime: str, stops: list, meta: dict) -> str:
-    """A square SVG in the house look: the photo (base64) gets long-exposure ghost trails and a soft glow, is turned
-    to luminance with deeper darks, mapped dark→light onto the palette stops, then film grain and a dark vignette."""
+def gradient_svg(data: bytes, mime: str, meta: dict) -> str:
+    """A square SVG in the house look, in greys: the photo (base64) gets long-exposure ghost trails and a soft glow,
+    is turned to luminance with deeper darks, then film grain and a dark vignette. The deck applies the card's
+    gradient map, as it does for every picture, so the colours are mapped once."""
     import base64
     from xml.sax.saxutils import escape
-    ch = lambda i: " ".join(f"{int(s[1 + 2 * i:3 + 2 * i], 16) / 255:.3f}" for s in stops)
     note = escape(" · ".join(f"{k}: {v}" for k, v in meta.items() if v))
     fade = lambda src, a, out: (f'<feComponentTransfer in="{src}" result="{out}"><feFuncA type="linear" slope="{a}"/>'
                                 '</feComponentTransfer>\n')
@@ -439,12 +488,10 @@ def gradient_svg(data: bytes, mime: str, stops: list, meta: dict) -> str:
         '<feBlend in="g1a" in2="base" mode="screen" result="m1"/>\n'
         '<feBlend in="g2a" in2="m1" mode="screen" result="m2"/>\n'
         '<feBlend in="wa" in2="m2" mode="screen" result="m3"/>\n'
-        # luminance, deeper darks, then the palette
+        # luminance and deeper darks (the deck adds the palette)
         '<feColorMatrix in="m3" type="matrix" values=".2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 0 0 0 1 0"/>\n'
-        '<feComponentTransfer><feFuncR type="gamma" exponent="2"/><feFuncG type="gamma" exponent="2"/>'
+        '<feComponentTransfer result="mapped"><feFuncR type="gamma" exponent="2"/><feFuncG type="gamma" exponent="2"/>'
         '<feFuncB type="gamma" exponent="2"/></feComponentTransfer>\n'
-        f'<feComponentTransfer result="mapped"><feFuncR type="table" tableValues="{ch(0)}"/><feFuncG type="table" tableValues="{ch(1)}"/>'
-        f'<feFuncB type="table" tableValues="{ch(2)}"/></feComponentTransfer>\n'
         # film grain
         '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="noise"/>\n'
         '<feColorMatrix in="noise" type="matrix" values=".33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 .16" result="grain"/>\n'
@@ -479,10 +526,6 @@ def stylize(work: Path, key: str, file, palette, source, license_, author=None, 
     _, refused = screen([{"key": key, "brief": query}], work)
     if refused:
         return fail("the search words name something private. Search again with plain object words.")
-    try:
-        stops = stops_for(palette or "violet")
-    except ValueError as e:
-        return fail(str(e))
     src = Path(file).expanduser()
     if denied(src) or not src.is_file():
         return fail(f"no photo at {src}")
@@ -505,9 +548,11 @@ def stylize(work: Path, key: str, file, palette, source, license_, author=None, 
     meta = {"photo": source, "licence": lic, "author": (author or "").strip() or None}
     dest = work / "art" / f"{key}.svg"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(gradient_svg(data, mime, stops, meta), encoding="utf-8")
+    dest.write_text(gradient_svg(data, mime, meta), encoding="utf-8")
+    if palette:
+        print("note: --palette is no longer needed; the deck colours every picture with its card's palette.")
     return finish(work, key, dest, {"method": "stock", "from": frm, "source": source, "license": lic,
-                                    "author": meta["author"], "query": query.strip(), "palette": palette or "violet"})
+                                    "author": meta["author"], "query": query.strip()})
 
 
 def now_iso() -> str:
@@ -550,38 +595,6 @@ def codex_cli_state() -> dict:
     return out
 
 
-def probe_codex(work: Path) -> tuple:
-    """One real tiny picture through `codex exec`. -> (ok, note). A pass is kept for 12 h in WORK/art/probe.json."""
-    cache = work / "art" / "probe.json"
-    c = read_json(cache, {})
-    if isinstance(c, dict) and c.get("ok") and time.time() - float(c.get("t") or 0) < PROBE_KEEP:
-        return True, "a test picture worked in the last 12 hours"
-    print(f"[gen_art] probing: asking Codex for one tiny test picture (up to {PROBE_TIMEOUT} s)...", file=sys.stderr)
-    tmp = Path(tempfile.mkdtemp(prefix="aiw-probe-"))
-    before = set(snapshot())
-    try:
-        res, err = Runner(tmp, PROBE_TIMEOUT).attempt({"key": "probe", "brief": "a small white pebble"}, 1)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    # the test picture must never be taken for a real one by --latest
-    made = [sha1(Path(f)) for f in set(snapshot()) - before if Path(f).is_file()]
-    if made:
-        try:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps({**(c if isinstance(c, dict) else {}), "skip": sorted(set((c or {}).get("skip") or []) | set(made))}), encoding="utf-8")
-        except OSError:
-            pass
-        c = read_json(cache, {})
-    if res:
-        try:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps({"ok": True, "t": time.time(), "skip": (c or {}).get("skip") or []}), encoding="utf-8")
-        except OSError:
-            pass
-        return True, f"a test picture worked ({res['seconds']} s)"
-    return False, f"the test picture failed ({err})"
-
-
 def gemini_state() -> dict:
     """gemini on PATH and a nanobanana extension folder? Lists folder names only, opens no Gemini file."""
     ext = Path.home() / ".gemini" / "extensions"
@@ -595,32 +608,64 @@ HOST_NOTES = {
     "cursor": "Cursor: an image tool from an MCP server, if it is in your tool list",
     "opencode": "OpenCode: an image tool from an MCP server, if it is in your tool list",
 }
+BUILT_IN = {"codex": "image_gen.imagegen (or write $imagegen)", "antigravity": "generate_image"}
 SETUP_QUESTION = ("Do you have ChatGPT Plus or higher? I can set up Codex to draw your pictures: install it with "
                   "`npm i -g @openai/codex`, then you sign in with `codex login`.")
-RUNG_NAMES = {1: "your own image tool", 2: "Codex CLI from gen_art.py", 3: "Antigravity CLI (agy)",
-              4: "Gemini CLI + nanobanana", 5: "offer to set up Codex", 6: "stock photo + gradient map",
+RUNG_NAMES = {1: "your own image tool", 2: "Codex CLI from gen_art.py", 3: "Antigravity CLI from gen_art.py",
+              4: "Gemini CLI + nanobanana", 5: "offer to set up Codex", 6: "stock photo, house look",
               7: "draw it yourself (SVG)", 8: "bundled pictures"}
 NO = (False, "no", "declined", "skip")
 
 
+def agy_state() -> dict:
+    """Antigravity CLI installed and signed in? Runs only `agy usage` (quota lines), never opens its files."""
+    exe = shutil.which("agy")
+    out = {"agy": bool(exe), "signed_in": False, "left": None, "note": "not installed" if not exe else ""}
+    if not exe:
+        return out
+    try:
+        r = subprocess.run([exe, "usage"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        text = r.stdout + "\n" + r.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        out["note"] = "`agy usage` did not answer"
+        return out
+    left = [int(x) for x in re.findall(r"(\d{1,3})%", text)]
+    if r.returncode == 0 and left:
+        out.update(signed_in=True, left=min(left))
+        out["note"] = f"signed in; {min(left)}% of its allowance left" + (" (low: a few pictures at most)" if min(left) < 10 else "")
+    else:
+        out["note"] = "not signed in: the user runs `agy` once and signs in"
+    return out
+
+
+def allowed_engines(answers: dict) -> list:
+    """The CLI engines the user allowed, in their order (answers.engines). Older runs: Codex, then Antigravity."""
+    e = answers.get("engines")
+    if not isinstance(e, list):
+        return list(DEFAULT_ENGINES)
+    return [x for x in e if x in ENGINES]
+
+
 def ladder(work: Path, probe=True) -> dict:
-    """Seven rungs, best first, each with a status: yes / check / maybe / ask / unknown / no."""
+    """Eight rungs, best first, each with a status: yes / check / maybe / ask / do / no. No picture is spent here:
+    the first real job is the test, and gen_art.py jobs falls back to the next engine by itself."""
     host = detect_host()
     answers = read_json(work / "answers.json", {})
     answers = answers if isinstance(answers, dict) else {}
+    allowed = allowed_engines(answers)
     rungs = []
 
     def rung(method, status, note):
         rungs.append({"rung": len(rungs) + 1, "method": method, "status": status, "note": note})
 
     # 1: the host's own image tool
-    if host == "codex":
-        rung("host-tool", "yes", "you are inside Codex: image_gen.imagegen is built in (or write $imagegen)")
+    if host in BUILT_IN:
+        rung("host-tool", "yes", f"you are inside {host.capitalize()}: {BUILT_IN[host]} is built in")
     else:
         rung("host-tool", "check", f"{HOST_NOTES.get(host, 'look in your tool list')}: {TOOL_WORDS}")
 
-    # 2: the Codex CLI from this script, proven by one real picture
-    cx = {"codex": bool(shutil.which("codex")), "login": None, "probe": None}
+    # 2: the Codex CLI from this script
+    cx = {"codex": bool(shutil.which("codex")), "login": None}
     if host == "codex":
         rung("codex-cli", "no", "inside Codex a nested `codex exec` has no network and can't write ~/.codex; never run jobs here")
     elif not cx["codex"]:
@@ -630,19 +675,21 @@ def ladder(work: Path, probe=True) -> dict:
         cx.update(login=st["login"], version=st["version"])
         if st["login"] != "chatgpt":
             rung("codex-cli", "no", st["note"])
-        elif not probe:
-            rung("codex-cli", "unknown", "logged in with ChatGPT, but not tested (--no-probe); only a real picture proves it")
+        elif "codex" not in allowed:
+            rung("codex-cli", "no", "the user did not choose Codex for pictures (answers.engines)")
         else:
-            ok, note = probe_codex(work)
-            cx["probe"] = ok
-            rung("codex-cli", "yes" if ok else "no", note)
+            rung("codex-cli", "yes", "signed in with ChatGPT; the first picture is the test")
 
-    # 3: the Antigravity CLI: its agent has a built-in generate_image tool (seen working: agy -p, ~40 s a picture)
-    agy = bool(shutil.which("agy"))
-    if agy:
-        rung("antigravity-cli", "maybe", "agy is installed: its agent draws with generate_image when the user is signed in; try one key first")
+    # 3: the Antigravity CLI from this script (its agent draws with generate_image)
+    ag = agy_state()
+    if host == "antigravity":
+        rung("antigravity-cli", "no", "inside Antigravity: use your own generate_image tool, not a second agy")
+    elif not ag["agy"] or not ag["signed_in"]:
+        rung("antigravity-cli", "no", "Antigravity CLI (agy): " + ag["note"])
+    elif "agy" not in allowed:
+        rung("antigravity-cli", "no", "the user did not choose Antigravity for pictures (answers.engines)")
     else:
-        rung("antigravity-cli", "no", "Antigravity CLI (agy) not installed")
+        rung("antigravity-cli", "yes", ag["note"] + "; the first picture is the test")
 
     # 4: Gemini CLI + nanobanana
     g = gemini_state()
@@ -651,13 +698,18 @@ def ladder(work: Path, probe=True) -> dict:
     else:
         rung("gemini-cli", "no", "Gemini CLI with the nanobanana extension is not installed")
 
-    # 4: offer to set up Codex (the user signs in themselves)
-    if host == "codex":
-        rung("setup", "no", "not needed inside Codex")
+    # 5: offer to set up Codex (the user signs in themselves)
+    st = {r["method"]: r["status"] for r in rungs}
+    if host in BUILT_IN:
+        rung("setup", "no", f"not needed inside {host.capitalize()}")
+    elif "yes" in (st["codex-cli"], st["antigravity-cli"]):
+        rung("setup", "no", "an engine is ready")
     elif answers.get("art_setup") in NO:
         rung("setup", "no", "the user said no to setting up Codex")
+    elif answers.get("art_setup") != "yes" and answers.get("engines") == []:
+        rung("setup", "no", "the user chose no drawing engine (answers.engines)")
     elif cx["codex"] and cx["login"] == "chatgpt":
-        rung("setup", "no", "Codex is already set up" + ("; its test picture failed" if cx["probe"] is False else ""))
+        rung("setup", "no", "Codex is set up, but the user did not choose it")
     elif answers.get("art_setup") == "yes":
         rung("setup", "do", "the user said yes: " + ("" if cx["codex"] else "install Codex, then ") + "they sign in with `codex login`")
     elif cx["codex"]:
@@ -665,7 +717,7 @@ def ladder(work: Path, probe=True) -> dict:
     else:
         rung("setup", "ask", "ask the user if they have ChatGPT Plus; if yes, install Codex, they sign in")
 
-    # 5: stock photo, only with the user's yes to online search
+    # 6: stock photo, only with the user's yes to online search
     if answers.get("stock") is True:
         rung("stock", "yes", "the user allowed online search: CC0, public domain or CC BY photos, generic search words only")
     else:
@@ -675,14 +727,23 @@ def ladder(work: Path, probe=True) -> dict:
     rung("library", "yes", "last: only with a reason recorded per key")
 
     st = {r["method"]: r["status"] for r in rungs}
-    if host == "codex":
+    ready = [e for e in allowed if st[ENGINES[e]] == "yes"]
+    if host in BUILT_IN:
         use = "host-tool"
+    elif ready:
+        use = ENGINES[ready[0]]
     else:
-        use = next(m for m, ok in (("codex-cli", ("yes",)), ("antigravity-cli", ("maybe",)), ("gemini-cli", ("maybe",)), ("setup", ("ask", "do")),
-                                   ("stock", ("yes",)), ("drawn", ("yes",))) if st[m] in ok)
-    return {"host": host, "first": "host-tool" if host == "codex" else "host-tool-if-listed", "use": use,
-            "rungs": rungs, "image_gen_ready": st["codex-cli"] == "yes", "setup_question": SETUP_QUESTION if st["setup"] == "ask" else None,
-            "codex": cx, "gemini": g, "generated_images_dir": str(images_dir()), "work": str(work)}
+        use = next(m for m, ok in (("gemini-cli", ("maybe",)), ("setup", ("ask", "do")), ("stock", ("yes",)), ("drawn", ("yes",)))
+                   if st[m] in ok)
+    return {"host": host, "first": "host-tool" if host in BUILT_IN else "host-tool-if-listed", "use": use,
+            "engines": ready, "rungs": rungs, "image_gen_ready": bool(ready),
+            "setup_question": SETUP_QUESTION if st["setup"] == "ask" else None,
+            "codex": cx, "antigravity": ag, "gemini": g, "generated_images_dir": str(images_dir()), "work": str(work)}
+
+
+def engine_line(engines: list) -> str:
+    names = [ENGINE_NAMES[e] for e in engines]
+    return names[0] + (f" ({', '.join(names[1:])} as backup)" if names[1:] else "")
 
 
 def steps(r: dict) -> list:
@@ -693,30 +754,36 @@ def steps(r: dict) -> list:
     rec = f"{py} --work {W} --record KEY"
     head = [f"Write {jobs}: one job per key that `{py} --missing --work {W}` lists,",
             '  each {"key", "from": <insight index>, "brief"}; the brief turns a habit, number or phrase from this person into one object.',
-            f"Then: {py} {jobs} --prompts --work {W}   (prints key, from and the prompt to send)"]
+            f"Then: {py} {jobs} --prompts --work {W}   (prints key, from and the house prompt to send, word for word)"]
+    look = [f"Look at every new picture yourself: one clear object, dark background, no text or letters. A bad one: make it",
+            "  again once (same prompt), else go down the ladder for that key. Then mark the good ones:",
+            f"  {py} --work {W} --looked KEY,KEY,..."]
     tail = [f"Last: {py} --missing --work {W}   (must list nothing)",
             "A key no rung could make: " + rec + ' --reason "why" (bundled picture), and tell the user.']
-    if r["host"] == "codex":
-        return ["USE rung 1: your own image tool, image_gen.imagegen (or write $imagegen). Do not run gen_art.py jobs here.",
+    if r["host"] in BUILT_IN:
+        tool = BUILT_IN[r["host"]]
+        save = (f"  2. {rec} --latest --method host-tool --from N" if r["host"] == "codex" else
+                f"  2. save it as {W}/art/incoming/KEY.png, then {rec} --file {W}/art/incoming/KEY.png --method host-tool --from N")
+        return [f"USE rung 1: your own image tool, {tool}. Do not run gen_art.py jobs here.",
                 "If no image tool shows, search your tools for 'image' first (it may be deferred).", *head,
                 "For each job, one at a time:",
-                "  1. call image_gen.imagegen with that prompt (one square picture);",
-                f"  2. {rec} --latest --method host-tool --from N", *tail]
+                f"  1. call {tool.split(' ')[0]} with that prompt exactly as printed (one square picture);", save,
+                *look, *tail]
     use = r["use"]
     n = next(x["rung"] for x in r["rungs"] if x["method"] == use)
+    if use in ("codex-cli", "antigravity-cli"):
+        k = len(r["engines"])
+        return ["USE the drawing engines from this script: " + engine_line(r["engines"]) + ".", *head[:2],
+                f"Tell the user one line first, like \"Drawing N pictures with {engine_line(r['engines'])}, about M minutes.\"",
+                f"Then: {py} {jobs} --work {W}",
+                "  It sends the house prompt to " + ("each engine in turn; a picture that fails on one goes to the next" if k > 1
+                                                    else "the engine (one retry)") + ", checks each file, records it,",
+                "  and prints one line per picture. Read every FAILED line.", *look, *tail]
     out = ["USE rung 1 if your tool list has an image tool. It is the best path:", *head,
-           "  For each job: call your image tool with that prompt (one square picture), save the file, then",
+           "  For each job: call your image tool with that prompt exactly as printed (one square picture), save the file, then",
            f"  {rec} --file PATH --method host-tool --from N",
            f"No image tool? USE rung {n} ({RUNG_NAMES[n]}):"]
-    if use == "codex-cli":
-        out += [f"  {py} {jobs} --work {W}   (makes and records each one; read every FAILED line)"]
-    elif use == "antigravity-cli":
-        out += [f"  mkdir -p {W}/art/incoming, then for each job, one at a time (about 40 s each):",
-                f"  cd {W}/art/incoming && agy -p \"Use your image generation tool to make one square picture: PROMPT "
-                f"Save it as {W}/art/incoming/KEY.png and print its path.\" --print-timeout 300s",
-                f"  {rec} --file {W}/art/incoming/KEY.png --method antigravity-cli --from N",
-                "  If agy fails (not signed in, no quota), stop using it and run --check again: it moves down the ladder."]
-    elif use == "gemini-cli":
+    if use == "gemini-cli":
         out += ["  Gemini CLI with nanobanana, if it works (not tested here): for each prompt,",
                 "  gemini --yolo -p '/generate \"PROMPT\"', find the new PNG it saved (often ./nanobanana-output/), then",
                 f"  {rec} --file PATH --method gemini-cli --from N",
@@ -735,13 +802,13 @@ def steps(r: dict) -> list:
                 "  https://api.openverse.org/v1/images/?q=WORDS&license=cc0,pdm,by (no key), Wikimedia Commons, or your web search.",
                 "  Add \"black background\" to the words. Pick one object near the middle on a dark, plain background;",
                 "  skip bright busy scenes. Keep only CC0, public domain or CC BY (note the author). Download it, then:",
-                f"  {py} --work {W} --stylize KEY --file PHOTO --palette violet --source URL --license by --author NAME "
+                f"  {py} --work {W} --stylize KEY --file PHOTO --source URL --license by --author NAME "
                 "--query \"WORDS\" --from N"]
     else:
         out += ["  Write a simple SVG yourself: square viewBox, one object, flat shapes in greys (dark ground, mid-grey",
                 "  object, light highlights; the deck recolours by brightness), no text, no scripts, no links. Then:",
                 f"  {rec} --file KEY.svg --method drawn --from N"]
-    return out + tail
+    return out + (look if use == "gemini-cli" else []) + tail
 
 
 def print_ladder(r: dict):
@@ -763,11 +830,6 @@ def image_prompt(job: dict) -> str:
     if "{brief}" not in tmpl:
         raise ValueError(f"unknown frame {frame!r} (use {', '.join(FRAMES)} or text with {{brief}})")
     return tmpl.replace("{brief}", job["brief"].strip().rstrip("."))
-
-
-def build_prompt(job: dict) -> str:
-    """The nested `codex exec` prompt: where to save, then the image prompt."""
-    return PREAMBLE.format(key=job["key"]) + image_prompt(job) + SUFFIX
 
 
 def load_jobs(path: str, work: Path) -> list:
@@ -794,24 +856,43 @@ def load_jobs(path: str, work: Path) -> list:
     return jobs
 
 
+def cli_prompt(job: dict, engine: str, path: Path) -> str:
+    """What a CLI engine gets: where to save, then the house prompt untouched."""
+    return WRAP.format(tag="$imagegen " if engine == "codex" else "", path=path, prompt=image_prompt(job))
+
+
 class Runner:
-    def __init__(self, out: Path, timeout: int):
+    """Draws jobs with the CLI engines in the user's order. A job that fails on one engine moves to the next; an
+    engine that fails twice is dropped for the rest of the run (no sign-in, no quota, no network)."""
+
+    def __init__(self, out: Path, timeout: int, engines: list):
         self.out = out
         self.logs = out / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
+        self.engines = list(engines)
         self.lock = threading.Lock()
         self.claimed = set()   # generated_images paths already assigned to a job
         self.baseline = snapshot()
+        self.fails = {e: 0 for e in self.engines}
+        self.slots = {e: threading.BoundedSemaphore(ENGINE_SLOTS[e]) for e in self.engines}
+        self.proven = set()                                    # engines that made a picture in this run
+        self.trial = {e: threading.Lock() for e in self.engines}  # until then, one job at a time tries it
 
-    def _find_image(self, key: str, tmp: Path, before: set, log_text: str):
-        # 1. The PNG Codex was asked to save in its working directory.
+    def live(self):
+        with self.lock:
+            return [e for e in self.engines if self.fails[e] < 2]
+
+    def _find_image(self, key: str, tmp: Path, before: set, log_text: str, engine: str):
+        # 1. The picture the engine was asked to save in its own temp folder (any image format).
         named = tmp / f"{key}.png"
-        if named.is_file():
+        if named.is_file() and sniff(named):
             return named, "workdir"
-        pngs = sorted(tmp.rglob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if pngs:
-            return pngs[0], "workdir"
+        pics = sorted((p for p in tmp.rglob("*") if p.is_file() and sniff(p)), key=lambda p: p.stat().st_mtime, reverse=True)
+        if pics:
+            return pics[0], "workdir"
+        if engine != "codex":
+            return None, "no image saved"
         with self.lock:
             fresh = [p for p in snapshot() - before - self.baseline - self.claimed]
             # 2. A new PNG inside the session folder this job's log names.
@@ -825,24 +906,29 @@ class Runner:
             # same time, and it would end up in a deck they share.
         return None, f"no image found ({len(fresh)} unattributed new images)"
 
-    def attempt(self, job: dict, n: int):
+    def command(self, engine: str, tmp: Path, prompt: str) -> list:
+        if engine == "codex":
+            return [shutil.which("codex") or "codex", "exec", "--enable", "image_generation", "-s", "workspace-write",
+                    "--skip-git-repo-check", "-C", str(tmp), prompt]
+        return [shutil.which("agy") or "agy", "-p", prompt, "--print-timeout", f"{self.timeout}s"]
+
+    def attempt(self, job: dict, n: int, engine: str = "codex"):
         key = job["key"]
-        prompt = build_prompt(job)
         tmp = Path(tempfile.mkdtemp(prefix=f"aiw-{key}-"))
-        log_path = self.logs / f"{key}.attempt{n}.log"
-        before = snapshot()
-        cmd = [shutil.which("codex") or "codex", "exec", "--enable", "image_generation", "-s", "workspace-write",
-               "--skip-git-repo-check", "-C", str(tmp), prompt]
+        prompt = cli_prompt(job, engine, tmp / f"{key}.png")
+        log_path = self.logs / f"{key}.{engine}.attempt{n}.log"
+        before = snapshot() if engine == "codex" else set()
+        cmd = self.command(engine, tmp, prompt)
         t0 = time.time()
         status = "ok"
         try:
-            with open(log_path, "w", encoding="utf-8") as log:
-                log.write(f"# job {key} attempt {n}\n# prompt: {prompt}\n\n")
+            with self.slots.get(engine) or contextlib.nullcontext(), open(log_path, "w", encoding="utf-8") as log:
+                log.write(f"# job {key} attempt {n} engine {engine}\n# prompt: {prompt}\n\n")
                 log.flush()
-                proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
-                                        stderr=subprocess.STDOUT, start_new_session=True)
+                proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                        cwd=str(tmp), start_new_session=True)
                 try:
-                    proc.wait(timeout=self.timeout)
+                    proc.wait(timeout=self.timeout + 15)
                 except subprocess.TimeoutExpired:
                     status = f"timeout after {self.timeout}s"
                     if os.name == "nt":  # no process groups on Windows
@@ -859,14 +945,24 @@ class Runner:
                                 pass
                             proc.wait()
             if status == "ok" and proc.returncode != 0:
-                status = f"codex exited {proc.returncode}"
+                status = f"{engine} exited {proc.returncode}"
             log_text = log_path.read_text(encoding="utf-8", errors="replace")
-            img, how = self._find_image(key, tmp, before, log_text)
+            img, how = self._find_image(key, tmp, before, log_text, engine)
             if img is None:
                 return None, status if status != "ok" else how
+            why = picture_problem(img)
+            if why:
+                return None, f"bad picture: {why}"
             dest = self.out / f"{key}.png"
-            shutil.copyfile(img, dest)
-            return {"key": key, "file": str(dest), "source": how,
+            if sniff(img) == "png" or not shutil.which("sips"):
+                dest = dest if sniff(img) == "png" else self.out / f"{key}.{sniff(img)}"
+                shutil.copyfile(img, dest)
+            else:
+                subprocess.run(["sips", "-s", "format", "png", str(img), "--out", str(dest)], capture_output=True)
+                if sniff(dest) != "png":
+                    dest = self.out / f"{key}.{sniff(img)}"
+                    shutil.copyfile(img, dest)
+            return {"key": key, "file": str(dest), "source": how, "engine": engine,
                     "seconds": round(time.time() - t0, 1)}, None
         except OSError as e:
             return None, f"error: {e}"
@@ -874,16 +970,37 @@ class Runner:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def run(self, job: dict):
-        reasons = []
-        for n in (1, 2):  # one retry
-            res, err = self.attempt(job, n)
+        reasons, path, n = [], [], 0
+        tries = self.live()
+        if len(tries) == 1:
+            tries = tries * 2   # one engine: one retry
+        for engine in tries:
+            if engine not in self.live():
+                continue
+            n += 1
+            with contextlib.nullcontext() if engine in self.proven else self.trial[engine]:
+                if engine not in self.live():  # dropped while this job waited for its turn
+                    continue
+                res, err = self.attempt(job, n, engine)
+                if res:
+                    self.proven.add(engine)
             if res:
                 res["attempts"] = n
+                res["path"] = path
                 return res, None
-            reasons.append(err)
-            print(f"[gen_art] {job['key']}: attempt {n} failed: {err}", file=sys.stderr)
+            spent = re.search(r"timeout|usage limit|rate limit|quota|not logged|sign in", str(err), re.I)
+            with self.lock:
+                self.fails[engine] = 2 if spent else self.fails[engine] + 1
+                dropped = self.fails[engine] == 2
+            reasons.append(f"{ENGINE_NAMES[engine]}: {err}")
+            path.append(f"{ENGINE_NAMES[engine]} {err}")
+            if dropped:
+                print(f"[gen_art] {ENGINE_NAMES[engine]} " + ("is out of time or allowance" if spent else "failed twice")
+                      + ": not used for the rest of this run", file=sys.stderr)
+        if not n:
+            reasons.append("every engine was dropped after failing twice")
         return None, {"key": job["key"], "reason": "; ".join(reasons),
-                      "logs": str(self.logs / f"{job['key']}.attempt*.log")}
+                      "logs": str(self.logs / f"{job['key']}.*.log")}
 
 
 def screen(jobs: list, work: Path) -> tuple:
@@ -916,33 +1033,52 @@ def loud_failures(failed: list):
         print(f"FAILED: {f['key']} — no custom picture. Retry, use your own image tool, or record a reason.", file=sys.stderr)
 
 
-def run_jobs(jobs: list, refused: list, out: Path, work: Path, a) -> int:
+def run_jobs(jobs: list, refused: list, out: Path, work: Path, a, engines: list) -> int:
     out.mkdir(parents=True, exist_ok=True)
-    runner = Runner(out, a.timeout)
+    runner = Runner(out, a.timeout, engines)
     ok, failed = [], list(refused)
     order = {j["key"]: i for i, j in enumerate(jobs + refused)}
     src = {j["key"]: j for j in jobs}
-    with cf.ThreadPoolExecutor(max_workers=max(1, min(3, a.parallel))) as pool:
+    width = sum(ENGINE_SLOTS[e] for e in engines)
+    print(f"[gen_art] drawing {len(jobs)} picture(s) with {engine_line(engines)}", file=sys.stderr)
+    with cf.ThreadPoolExecutor(max_workers=max(1, min(width, a.parallel))) as pool:
         futs = {pool.submit(runner.run, j): j for j in jobs}
         for f in cf.as_completed(futs):
             res, err = f.result()
             if res:
                 ok.append(res)
-                print(f"[gen_art] {res['key']}: ok ({res['seconds']}s, {res['source']})", file=sys.stderr)
+                before = "".join(f"✗ {p} → " for p in res["path"])
+                print(f"[gen_art] {res['key']} {before}✓ {ENGINE_NAMES[res['engine']]} {res['seconds']} s", file=sys.stderr)
             else:
                 failed.append(err)
+                print(f"[gen_art] {err['key']} ✗ {err['reason']}", file=sys.stderr)
     for res in ok:  # every picture made lands in WORK/art and the manifest
-        dest = work / "art" / f"{res['key']}.png"
+        dest = work / "art" / Path(res["file"]).name
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not (dest.exists() and os.path.samefile(res["file"], dest)):
             shutil.copyfile(res["file"], dest)
-        write_entry(work, res["key"], {"method": "codex-cli", "file": dest.relative_to(work).as_posix(), "reason": None,
-                                       "from": src[res["key"]].get("from"), "sha1": sha1(dest), "at": now_iso()})
+        write_entry(work, res["key"], {"method": ENGINES[res["engine"]], "file": dest.relative_to(work).as_posix(),
+                                       "reason": None, "from": src[res["key"]].get("from"), "sha1": sha1(dest),
+                                       "at": now_iso()})
     ok.sort(key=lambda r: order[r["key"]])
     failed.sort(key=lambda r: order[r["key"]])
+    print(f"[gen_art] done: {len(ok)} made, {len(failed)} failed", file=sys.stderr)
     print(json.dumps({"ok": ok, "failed": failed}, indent=2))
     loud_failures(failed)
     return 0 if not failed else 1
+
+
+def looked(work: Path, keys: str) -> int:
+    """Mark recorded pictures as looked at by the agent (one clear object, dark background, no text)."""
+    m = read_manifest(work)
+    names = [k.strip() for k in (keys or "").split(",") if k.strip()]
+    bad = [k for k in names if not (isinstance(m.get(k), dict) and m[k].get("file"))]
+    if bad:
+        return fail(f"no recorded picture for: {', '.join(bad)}")
+    for k in names:
+        write_entry(work, k, dict(m[k], checked=True))
+    print(f"checked: {', '.join(names)}")
+    return 0
 
 
 # ---------------------------------------------------------------- main
@@ -954,7 +1090,7 @@ def main() -> int:
     ap.add_argument("--work", help="the run's folder (default ~/.ai-wrapped/<year>)")
     ap.add_argument("--check", action="store_true", help="print the ladder: what can draw here, and the path to use")
     ap.add_argument("--json", action="store_true", help="with --check or --missing: JSON for machines")
-    ap.add_argument("--no-probe", action="store_true", help="with --check: skip the one-picture Codex CLI test")
+    ap.add_argument("--no-probe", action="store_true", help=argparse.SUPPRESS)  # kept for older runs: --check draws nothing now
     ap.add_argument("--prompts", action="store_true", help="print each job's prompt and run nothing")
     ap.add_argument("--missing", action="store_true", help="list required picture keys with no file and no reason")
     ap.add_argument("--record", metavar="KEY", help="record one key in the manifest")
@@ -964,19 +1100,22 @@ def main() -> int:
     src.add_argument("--reason", help="with --record: why this key has no custom picture")
     ap.add_argument("--method", choices=METHODS, help="with --record: how the picture was made")
     ap.add_argument("--from", dest="frm", type=int, help="with --record or --stylize: the profile.insights index it is about")
-    ap.add_argument("--stylize", metavar="KEY", help="turn a stock photo (--file) into WORK/art/KEY.svg with a house gradient map")
-    ap.add_argument("--palette", help="with --stylize: thermal, violet, ember, infrared, indigo, blaze, mint, or hex stops dark to light")
+    ap.add_argument("--stylize", metavar="KEY", help="turn a stock photo (--file) into WORK/art/KEY.svg in the house look")
+    ap.add_argument("--palette", help=argparse.SUPPRESS)  # older runs passed it; the deck colours every picture now
     ap.add_argument("--source", help="with --stylize: the photo's web page")
     ap.add_argument("--license", help="with --stylize: CC0, public domain (pdm) or CC BY")
     ap.add_argument("--author", help="with --stylize: the photographer (required for CC BY)")
     ap.add_argument("--query", help="with --stylize: the words you searched (leak-scanned)")
     ap.add_argument("--timeout", type=int, default=240, help="seconds per attempt (default 240)")
-    ap.add_argument("--parallel", type=int, default=3, help="jobs at once (max 3)")
+    ap.add_argument("--parallel", type=int, default=5, help="pictures at once in all (Codex 3, Antigravity 2 at most)")
+    ap.add_argument("--engine", choices=("auto", "codex", "agy"), default="auto",
+                    help="jobs: auto = the engines the user allowed (answers.engines), in order")
+    ap.add_argument("--looked", metavar="KEYS", help="mark recorded pictures as looked at: KEY,KEY,...")
     a = ap.parse_args()
     work = Path(a.work).expanduser().resolve() if a.work else default_work()
 
     if a.check:
-        r = ladder(work, probe=not a.no_probe)
+        r = ladder(work)
         if a.json:
             print(json.dumps(dict(r, steps=steps(r)), indent=2))
         else:
@@ -999,6 +1138,11 @@ def main() -> int:
         if not work.is_dir():
             return fail(f"no run folder at {work}; pass --work")
         rc = record(work, a.record, a.file, a.latest, a.reason, a.method, a.frm)
+        emit_next(work)
+        return rc
+
+    if a.looked:
+        rc = looked(work, a.looked)
         emit_next(work)
         return rc
 
@@ -1036,18 +1180,25 @@ def main() -> int:
         emit_next(work, to_stderr=True)
         return 0 if not refused else 1
 
-    if detect_host() == "codex":
-        print("[gen_art] You are inside Codex. A second Codex started from here has no network, so every job would "
-              "fail. Use your own image tool instead: run gen_art.py --check for the steps.", file=sys.stderr)
+    host = detect_host()
+    if host in BUILT_IN:
+        print(f"[gen_art] You are inside {host.capitalize()}. A second copy started from here can't draw (no network or "
+              f"a nested sign-in). Use your own image tool, {BUILT_IN[host]}: run gen_art.py --check for the steps.",
+              file=sys.stderr)
         loud_failures(refused + [{"key": j["key"]} for j in jobs])
         return 2
-    if not shutil.which("codex"):
-        failed = refused + [{"key": j["key"], "reason": "codex not installed"} for j in jobs]
+    answers = read_json(work / "answers.json", {})
+    engines = [a.engine] if a.engine != "auto" else allowed_engines(answers if isinstance(answers, dict) else {})
+    engines = [e for e in engines if shutil.which(e)]
+    if not engines:
+        why = "no drawing engine the user allowed is installed (codex, agy)"
+        failed = refused + [{"key": j["key"], "reason": why} for j in jobs]
         print(json.dumps({"ok": [], "failed": failed}, indent=2))
         loud_failures(failed)
+        print(f"[gen_art] {why}. Run gen_art.py --check: it shows the next rung.", file=sys.stderr)
         return 1
     out = Path(a.out).expanduser().resolve() if a.out else work / "art"
-    rc = run_jobs(jobs, refused, out, work, a)
+    rc = run_jobs(jobs, refused, out, work, a, engines)
     emit_next(work, to_stderr=True)
     return rc
 

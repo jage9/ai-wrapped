@@ -199,6 +199,8 @@ def main():
     check('probe refuses auth.json', 'refused' in r.stdout)
     print('\nthe run flow (next.py)')
     flow_checks(year)
+    print('\npictures: engines, fallback, checks (gen_art.py)')
+    art_checks()
     print(f"\n{'ALL PASS' if not fails else f'{fails} FAILED'}")
     sys.exit(1 if fails else 0)
 
@@ -227,6 +229,56 @@ def flow_checks(year):
     r = run('gen_art.py', '--work', str(work), '--check', '--no-probe', env=env_for(home, CODEX_THREAD_ID='t', CODEX_SANDBOX='seatbelt', CODEX_SANDBOX_NETWORK_DISABLED='1'))
     check('inside Codex: own image tool, never a nested codex exec', 'host: codex' in r.stdout and 'USE rung 1' in r.stdout, r.stdout[:300])
     shutil.rmtree(work, ignore_errors=True)
+
+
+def art_checks():
+    """Pictures: Codex first, Antigravity takes over when Codex fails; every file checked; one house prompt; stock in greys."""
+    import tempfile
+    sys.path.insert(0, str(SCRIPTS))
+    import gen_art
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import fake_engines
+    tmp = Path(tempfile.mkdtemp(prefix='aiw-art-test-'))
+    try:
+        home, work, bin_ = tmp / 'home', tmp / 'work', tmp / 'bin'
+        for d in (home, work, bin_):
+            d.mkdir()
+        fake_engines.install(bin_)
+        (work / 'stats.json').write_text(json.dumps({'projects': [], 'year': 2026}))
+        (work / 'answers.json').write_text(json.dumps({'asked': True, 'art': True, 'stock': False, 'engines': ['codex', 'agy']}))
+        jobs = [{'key': k, 'from': None, 'brief': b} for k, b in (('proj-1', 'a paper boat'), ('proj-2', 'a desk lamp at dawn'),
+                                                                   ('proj-3', 'a cast-iron pan'))]
+        (work / 'jobs.json').write_text(json.dumps(jobs))
+        env = env_for(home, PATH=str(bin_) + os.pathsep + os.environ.get('PATH', ''), AIW_NO_NEXT='1')
+        for k in ('CODEX_THREAD_ID', 'CODEX_SANDBOX', 'ANTIGRAVITY_AGENT', 'ANTIGRAVITY_CONVERSATION_ID', 'CLAUDECODE'):
+            env.pop(k, None)
+        g = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / 'gen_art.py'), *a], capture_output=True, text=True, env=env,
+                                      encoding='utf-8', errors='replace')
+        r = g('--work', str(work), '--check', '--json')
+        L = json.loads(r.stdout)
+        check('--check: Codex then Antigravity, no test picture spent', L['engines'] == ['codex', 'agy'] and L['use'] == 'codex-cli'
+              and not (work / 'art' / 'probe.json').exists(), L.get('engines'))
+        r = g(str(work / 'jobs.json'), '--work', str(work), '--timeout', '30')
+        man = json.loads((work / 'art' / 'manifest.json').read_text())
+        check('Codex fails, Antigravity draws every picture', r.returncode == 0 and all(man[j['key']]['method'] == 'antigravity-cli' for j in jobs),
+              r.stderr[-400:])
+        check('Codex is dropped after two failures', 'Codex failed twice' in r.stderr and r.stderr.count('✗ Codex') == 2, r.stderr[-400:])
+        (work / 'answers.json').write_text(json.dumps({'asked': True, 'art': True, 'stock': False, 'engines': ['codex']}))
+        r = g(str(work / 'jobs.json'), '--work', str(work), '--timeout', '30')
+        check('only Codex allowed: no Antigravity, FAILED lines', r.returncode == 1 and 'FAILED: proj-1' in r.stderr and 'Antigravity' not in r.stderr)
+        small = tmp / 'small.png'
+        subprocess.run([sys.executable, '-c', fake_engines.FAKE_PNG + f'png({str(small)!r}, 256, 256)'], check=True)
+        r = g('--work', str(work), '--record', 'whew', '--file', str(small), '--method', 'host-tool')
+        check('a 256 px picture is refused', r.returncode != 0 and 'too small' in (r.stdout + r.stderr))
+        r = g('--work', str(work), '--looked', 'proj-1,proj-2')
+        man = json.loads((work / 'art' / 'manifest.json').read_text())
+        check('--looked marks pictures checked', r.returncode == 0 and man['proj-1'].get('checked') and not man['proj-3'].get('checked'))
+        md = (SCRIPTS.parent / 'references' / 'art.md').read_text(encoding='utf-8')
+        check('art.md quotes the house prompt exactly', '> ' + gen_art.FRAMES['dreamlike'] + '\n' in md)
+        svg = gen_art.gradient_svg(b'x', 'image/png', {})
+        check('stock photos come out in greys (the deck maps colour once)', 'tableValues' not in svg and 'feTurbulence' in svg)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def history_checks(work, e, by):

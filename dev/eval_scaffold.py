@@ -2,7 +2,7 @@
 """Set up one eval case: build a synthetic fixture home in the current directory and write the env file that points
 the skill's scripts at it.
 
-    python3 dev/eval_scaffold.py <fixture> [--remote] [--stale] [--codex] [--dir DIR]
+    python3 dev/eval_scaffold.py <fixture> [--remote] [--stale] [--codex] [--engines] [--dir DIR]
 
 Run from the run's workspace (the `claude plugin eval` scaffold cwd, or any empty folder for a local run). It writes:
 
@@ -17,6 +17,8 @@ Run from the run's workspace (the `claude plugin eval` scaffold cwd, or any empt
   --codex             makes the run look like it is inside Codex's sandbox (CODEX_THREAD_ID, CODEX_SANDBOX=seatbelt,
                       CODEX_SANDBOX_NETWORK_DISABLED=1) and unsets the Claude Code markers, so detect.py and gen_art.py
                       report host codex
+  --engines           puts fake `codex` (always fails: usage limit) and `agy` (draws a 1024 px PNG) on PATH, so the
+                      kickoff offers both engines and gen_art.py runs them offline
 
 A scaffold can't change the environment of the agent run that follows it, so each case's prompt tells the agent to
 start its shell commands with `. ./aiw-env.sh && `. Don't source the file in the shell that launches the agent: it
@@ -38,7 +40,7 @@ from pathlib import Path
 
 DEV = Path(__file__).resolve().parent
 FIXTURES = ['solo-claude', 'solo-codex', 'duel', 'squad', 'extras-only', 'empty']
-FLAGS = ['--remote', '--stale', '--codex']   # check_evals.py lints scaffold.sh against these
+FLAGS = ['--remote', '--stale', '--codex', '--engines']   # check_evals.py lints scaffold.sh against these
 # read by detect.py or a collector; a value left over from the real machine would point a script outside the fixture
 UNSET = ['GEMINI_CLI_HOME', 'GROK_HOME', 'QWEN_HOME', 'AMP_DATA_DIR', 'OLLAMA_MODELS', 'HF_HOME', 'APPDATA', 'LOCALAPPDATA',
          'SSH_CONNECTION', 'SSH_TTY', 'CLAUDE_CODE_REMOTE', 'CODESPACES', 'GITPOD_WORKSPACE_ID', 'container',
@@ -94,6 +96,7 @@ def main():
     ap.add_argument('--remote', action='store_true', help='mark the machine as an SSH box (sets SSH_CONNECTION)')
     ap.add_argument('--stale', action='store_true', help='seed WORK with a previous run (see above)')
     ap.add_argument('--codex', action='store_true', help='look like a run inside the Codex sandbox')
+    ap.add_argument('--engines', action='store_true', help='fake Codex (always fails) and Antigravity (draws) CLIs on PATH')
     ap.add_argument('--dir', default='.', help='workspace to set up (default: the current directory)')
     a = ap.parse_args()
 
@@ -119,6 +122,11 @@ def main():
     if a.codex:   # what Codex sets for a shell command inside its sandbox (no network); no image tool is offered
         env.update({'CODEX_THREAD_ID': '0199e7a1-0000-7000-8000-000000c0de55', 'CODEX_SANDBOX': 'seatbelt',
                     'CODEX_SANDBOX_NETWORK_DISABLED': '1'})
+    if a.engines:
+        sys.path.insert(0, str(DEV))
+        import fake_engines
+        fake_engines.install(build / 'bin')
+        env['PATH'] = f"{build / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
     if a.stale:
         seed_stale(home / '.ai-wrapped' / str(year), year)
     pw = playwright_cache()

@@ -26,6 +26,7 @@ Each prompt ends with a test-setup line telling the agent to start every shell c
 | asks-first | squad | grades turn 1 only: the kickoff questions, then a stop |
 | stale-work | duel `--stale` | a previous run is seeded in WORK; it must move to previous-*/ |
 | inside-codex-art | solo-codex `--codex` | looks like Codex's sandbox: own image tool, no nested codex exec |
+| engine-choice | duel `--engines` | fake Codex and Antigravity CLIs: the user picks Antigravity only; every picture is antigravity-cli |
 | empty-machine | empty | |
 | thin-remote-noninteractive | solo-claude `--remote` | |
 | film-render | duel | needs Node, Playwright, Chrome or Chromium, and ffmpeg for the film |

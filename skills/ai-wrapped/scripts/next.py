@@ -266,7 +266,7 @@ def kickoff_text(D):
     agents = sorted([s for s in D.get('sources') or [] if s.get('kind') == 'agent'], key=lambda s: -(s.get('mb') or 0))
     extras = [s for s in D.get('sources') or [] if s.get('kind') != 'agent']
     L = ["I'll turn your AI history into a Wrapped: share cards, a short film and a deck to tap through. About 20 "
-         "minutes, and nothing leaves this machine. Answer in one line, or say \"go with your picks\"."]
+         "minutes, and your history never leaves this machine. Answer in one line, or say \"go with your picks\"."]
     L.append('1. Name on the cover? Your first name (recommended) · "You"')
     top = agents
     if len(agents) >= 3:
@@ -284,8 +284,21 @@ def kickoff_text(D):
     L.append('3. Roast level? Spicy (recommended) · Mild · Clean')
     L.append('4. Project names on cards? Made-up (recommended: cards get shared) · My real names')
     n = 5
-    can_draw = bool(host == 'codex' or deps.get('codex') or deps.get('image_cli'))
-    if can_draw:
+    found = picture_engines(deps)
+    names = [ENGINE_NAMES[e] for e in found]
+    sent = ('only short object descriptions are sent to {}, never names or prompts; it uses your plan\'s picture '
+            'allowance, a few minutes')
+    can_draw = bool(host in ('codex', 'antigravity') or found or deps.get('image_cli'))
+    if host in ('codex', 'antigravity'):
+        L.append(f'{n}. Custom pictures? Yes: {host.capitalize()} draws them in our style, free stock photos as backup '
+                 f'(recommended; {sent.format(host.capitalize())}) · Yes, no stock photos · No'); n += 1
+    elif len(found) == 2:
+        L.append(f'{n}. Custom pictures? {names[0]} draws them in our style, {names[1]} as backup (recommended; '
+                 f'{sent.format(" and ".join(names))}) · {names[1]} only · Free stock photos only, recoloured · No'); n += 1
+    elif found:
+        L.append(f'{n}. Custom pictures? {names[0]} draws them in our style, free stock photos as backup (recommended; '
+                 f'{sent.format(names[0])}) · Free stock photos only, recoloured · No'); n += 1
+    elif can_draw:
         L.append(f'{n}. Custom pictures? Yes, with free stock photos as backup (only generic words go online; I recolour '
                  'them) (recommended) · Yes, offline only · No'); n += 1
     else:
@@ -299,10 +312,20 @@ def kickoff_text(D):
     L.append(f'{n}. Anything your year was about? A launch, a new job, a move.')
     sources = [a['key'] for a in top] if top and top != agents else 'all'
     defaults = dict(asked=True, name=None, sources=sources, tone='spicy', real_names=False, art=True, stock=True,
-                    art_setup=None if can_draw else 'yes', github=bool(deps.get('gh_logged_in')), focus=None)
+                    engines=found, art_setup=None if can_draw else 'yes', github=bool(deps.get('gh_logged_in')), focus=None)
     if deps.get('node') and not deps.get('ffmpeg'):
         defaults['ffmpeg'] = 'install'
-    return L, defaults, can_draw
+    return L, defaults, (host if host in ('codex', 'antigravity') else found if found else can_draw)
+
+
+ENGINE_NAMES = {'codex': 'Codex', 'agy': 'Antigravity'}
+METHOD_NAMES = {'host-tool': 'your agent', 'codex-cli': 'Codex', 'antigravity-cli': 'Antigravity', 'gemini-cli': 'Gemini',
+                'stock': 'stock photos', 'drawn': 'drawn', 'library': 'bundled'}
+
+
+def picture_engines(deps):
+    """The drawing CLIs ready on this machine, best first: Codex (ChatGPT login), then Antigravity (signed in)."""
+    return [e for e, ok in (('codex', deps.get('codex_chatgpt_login')), ('agy', deps.get('agy_signed_in'))) if ok]
 
 
 def record_cmd(work, what, value):
@@ -332,7 +355,15 @@ def block(work, n, done, f, after=''):
         w('When they answer, record it. Fill in their answers; "go with your picks" means the recommended ones, as below:')
         w('  ' + record_cmd(work, 'kickoff', defaults))
         w('sources: tool keys (claude, codex, gemini_cli, cursor...) or "all". tone: spicy, mild or clean. focus: their open answer or null.')
-        if can_draw:
+        if isinstance(can_draw, str):  # inside Codex or Antigravity: its own tool draws
+            w('Pictures: option 1 = "art": true, "stock": true; option 2 = "art": true, "stock": false; option 3 = "art": false, "stock": false.')
+        elif isinstance(can_draw, list) and len(can_draw) == 2:
+            w(f'Pictures: option 1 = "engines": {json.dumps(can_draw)}, "stock": true; option 2 = "engines": {json.dumps(can_draw[1:])}, "stock": true; '
+              'option 3 = "engines": [], "stock": true; option 4 = "art": false, "engines": [], "stock": false.')
+        elif isinstance(can_draw, list):
+            w(f'Pictures: option 1 = "engines": {json.dumps(can_draw)}, "stock": true; option 2 = "engines": [], "stock": true; '
+              'option 3 = "art": false, "engines": [], "stock": false.')
+        elif can_draw:
             w('Pictures: option 1 = "art": true, "stock": true; option 2 = "art": true, "stock": false; option 3 = "art": false, "stock": false.')
         else:
             w('Pictures: option 1 = "art_setup": "yes", "stock": true; option 2 = "art_setup": "no", "stock": true; '
@@ -512,7 +543,9 @@ def receipt(work):
                 m = entry(k).get('method') or ('library' if not entry(k).get('file') else '?')
                 methods[m] = methods.get(m, 0) + 1
         credits = sum(1 for k in need if entry(k).get('method') == 'stock' and 'by' in str(entry(k).get('license') or '').lower())
-        L.append(f"  Custom pictures: {len(made)}/{len(need)}" + (f" ({', '.join(f'{m} {n}' for m, n in methods.items())})" if methods else '')
+        seen = sum(1 for k in made if entry(k).get('checked'))
+        L.append(f"  Custom pictures: {len(made)}/{len(need)}" + (f" ({', '.join(f'{METHOD_NAMES.get(m, m)} {n}' for m, n in methods.items())})" if methods else '')
+                 + (f" · looked at: {seen}/{len(made)}" if made else '')
                  + (f" · stock credits: {credits} (in share.txt)" if credits else '')
                  + (f" · missing: {', '.join(missing)}" if missing else ''))
     else:
@@ -604,6 +637,15 @@ def validate(what, v, work, A):
         if v.get('stock') is not None and not isinstance(v['stock'], bool):
             fail('"stock" must be true or false.')
         v['stock'] = v.get('stock')
+        if v.get('engines') is not None:
+            e = v['engines']
+            e = [x.strip() for x in e.split(',') if x.strip()] if isinstance(e, str) else e
+            if not isinstance(e, list) or not all(isinstance(x, str) for x in e):
+                fail('"engines" must be a list in order, like ["codex", "agy"], or [] for none.')
+            e = [{'antigravity': 'agy', 'openai': 'codex'}.get(x.lower(), x.lower()) for x in e]
+            if [x for x in e if x not in ENGINE_NAMES]:
+                fail('"engines" may hold only "codex" and "agy" (Antigravity), in the order the user wants.')
+            v['engines'] = list(dict.fromkeys(e))
         if v.get('art_setup') not in (None, 'yes', 'no'):
             fail('"art_setup" must be "yes", "no" or null.')
         v['art_setup'] = v.get('art_setup')
@@ -659,7 +701,7 @@ def record(work, what, raw, quiet=False):
             fail('record the kickoff answers first.')
         A[what] = v
     A.setdefault('recorded', {})[what] = datetime.datetime.now().astimezone().isoformat()
-    order = ['version', 'asked', 'why_not', 'name', 'sources', 'tone', 'real_names', 'art', 'stock', 'art_setup', 'github', 'focus', 'story', 'pick', 'export', 'recorded']
+    order = ['version', 'asked', 'why_not', 'name', 'sources', 'tone', 'real_names', 'art', 'stock', 'engines', 'art_setup', 'github', 'focus', 'story', 'pick', 'export', 'recorded']
     A = {**{k: A[k] for k in order if k in A}, **{k: A[k] for k in A if k not in order}}
     work.mkdir(parents=True, exist_ok=True)
     tmp = work / 'answers.json.tmp'

@@ -91,7 +91,7 @@ Use your highest thinking or reasoning level for steps 2–6 if your host has on
 
 ## How the run sounds: like an app, not a log
 
-- **Start:** one message: what happens, about how long (10–20 minutes), that nothing leaves the machine; then questions.
+- **Start:** one message: what happens, about how long (10–20 minutes), that their history never leaves the machine; then questions.
 - **While it works:** one line per stage. "Reading 2 agents… 41k prompts." "Drawing 9 pictures, about 3 minutes."
 - **Three check-ins:** kickoff, story check, pick. Each under about 60 words, one line per question, the recommended
   option first and marked. Then one question: "Export the film, the stills, or both?"
@@ -112,7 +112,7 @@ opening line and the KICKOFF questions as NEXT prints them, then stop. For examp
 > 2. **Which agents?** Codex + Claude Code (recommended: that's where your year was) · all four
 > 3. **Roast level?** Spicy (recommended) · Mild · Clean
 > 4. **Project names?** Made-up (recommended) · My real names
-> 5. **Custom pictures?** Yes (recommended) · No
+> 5. **Custom pictures?** Codex draws them in our style, Antigravity as backup (recommended) · Antigravity only · Free stock photos only · No
 > Anything your year was about?
 
 What each answer decides:
@@ -123,8 +123,9 @@ What each answer decides:
 - **Roast level:** `spicy` (default), `mild` or `clean` (`references/voice.md`).
 - **Project names:** asked every run. Made-up is recommended because cards get shared, and codenames still say what
   each project is. Real → tidied real names ("recipe-box" → "Recipe Box"); also set `"real_names": true` in profile.
-- **Custom pictures:** yes is recommended; only the picture prompts leave the machine. When no image tool is found,
-  NEXT adds an offer to set one up, and "May I search free stock photos online?" (`references/art.md`).
+- **Custom pictures:** the question offers the drawing engines this machine has ready (Codex first, Antigravity as
+  backup), stock photos, or no; only short object descriptions leave the machine. Record the choice as `"engines"`.
+  When nothing can draw, NEXT offers to set Codex up, and stock photos (`references/art.md`).
 - **Only when it applies:** GitHub if `gh` is logged in; ffmpeg if missing ("To make the video I need a free tool
   called ffmpeg. Install it for you?" · "Skip the video"; on a yes, run the line from `references/render.md`). No
   browser → ask once before a ~150 MB download. No `node` → only `wrapped.html`. Never ask these later.
@@ -224,10 +225,12 @@ Write codenames first (they unblock art), then the archetype, then the copy. Run
 
 Every art key, catalog card or wildcard, gets a picture made for this person, each brief built on an insight: the
 persona, `whew`, each top project from its codename and hint, each moonlighting theme, each wildcard. Take the first
-rung that works: the host's own image tool (Codex's built-in one inside Codex), the Codex CLI via `gen_art.py`,
-another CLI that can draw (the Antigravity CLI `agy`, Gemini with nanobanana), setting up Codex for a ChatGPT Plus user (install only after a yes; they sign in), free
-stock photos (only with a yes at kickoff; generic search words, CC0, public domain or CC BY with credit) recoloured by
-`gen_art.py --stylize`, an SVG you draw in the house style, and last the bundled library with a recorded reason. Never
+rung that works: the host's own image tool (built in inside Codex and Antigravity), then the engines the user allowed
+through `gen_art.py` (Codex, then Antigravity; a picture that fails on one goes to the next), Gemini with nanobanana,
+setting up Codex for a ChatGPT Plus user (install only after a yes; they sign in), free stock photos (only with a yes at
+kickoff; generic search words, CC0, public domain or CC BY with credit) given the house look by `gen_art.py --stylize`,
+an SVG you draw in the house style, and last the bundled library with a recorded reason. Every engine gets the same house
+prompt word for word; look at every picture (one object, dark background, no text) and mark it with `--looked`. Never
 silent: every key gets a file or a reason in `WORK/art/manifest.json`, and the receipt shows the count.
 `gen_art.py --work WORK --check` prints the ladder here; `references/art.md` has the rungs, briefs and commands. Start
 once codenames and the archetype exist; write the copy meanwhile. Helpers get codenames, hints and habits only.

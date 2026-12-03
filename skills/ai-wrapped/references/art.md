@@ -41,11 +41,31 @@ Every required key ends with a file or a reason in `WORK/art/manifest.json`:
 ## The ladder
 
 ```bash
-python3 SKILL/scripts/gen_art.py --work WORK --check          # add --json for machines, --no-probe to skip the test
+python3 SKILL/scripts/gen_art.py --work WORK --check          # add --json for machines
 ```
 
-It prints eight rungs with a status each, then the one next action. Take the first rung that works. When a key fails,
-try it on the next rung down; the library is last.
+It prints eight rungs with a status each, then the one next action. It spends no picture: the first real job is the
+test. Take the first rung that works. When a key fails, try it on the next rung down; the library is last.
+
+### Who may draw: the kickoff asks
+
+`detect.py` finds which drawing engines are ready (Codex signed in with ChatGPT, Antigravity signed in, checked with
+`codex login status` and `agy usage` only), and the kickoff's picture question offers exactly those, Codex first
+because its pictures are better:
+
+> Custom pictures? Codex draws them in our style, Antigravity as backup (recommended; only short object descriptions
+> are sent, never names or prompts) · Antigravity only · Free stock photos only · No
+
+The answer lands in `answers.json → engines` (`["codex", "agy"]`, `["agy"]` or `[]`). `gen_art.py` uses only those, in
+that order. Inside Codex or Antigravity the question is simply yes or no: the host's own tool draws.
+
+### One look, whoever draws
+
+Every engine gets the same house prompt (`--prompts`, from `FRAMES` in `gen_art.py`), word for word. Every picture is
+checked: `gen_art.py` refuses a file that isn't a real image, is under 512 px or isn't near square, and you look at each
+one (one clear object, dark background, no text or letters). Make a bad one again once with the same prompt, else move
+that key down the ladder. Then mark what you looked at: `gen_art.py --work WORK --looked KEY,KEY,...` (the receipt
+shows "looked at n/m"). The deck then maps every picture, whatever made it, onto the card's palette.
 
 ### 1. Your own image tool (best)
 
@@ -55,35 +75,37 @@ try it on the next rung down; the library is last.
   After each picture: `gen_art.py --work WORK --record KEY --latest --method host-tool --from N`. `--latest` takes the
   newest PNG under `$CODEX_HOME/generated_images` (default `~/.codex`) from the last 30 minutes, prefers this
   session's folder, and refuses a picture already recorded for another key. So make one, record one.
+- **Antigravity** (`host: antigravity`; `ANTIGRAVITY_AGENT` is set): the built-in `generate_image` tool. Save each
+  picture as `WORK/art/incoming/KEY.png`, then `--record KEY --file WORK/art/incoming/KEY.png --method host-tool --from N`.
+  Never start a second `agy` from inside Antigravity.
 - **Claude Code, Cursor, OpenCode:** any image tool or image MCP in your tool list (names or descriptions like
   `generate_image`, image, gpt-image, imagen, nano-banana, flux, fal, replicate, seedream).
-- **Antigravity:** its built-in `generate_image` tool (often through its image-generator subagent).
 - **Gemini CLI:** the nanobanana extension's image tool, if it is in your tool list.
-- Outside Codex, save the file and record it: `--record KEY --file PATH --method host-tool --from N`.
+- Give the tool the `--prompts` line exactly as printed. Outside Codex, save the file and record it:
+  `--record KEY --file PATH --method host-tool --from N`.
 
-### 2. The Codex CLI from `gen_art.py` (outside Codex only)
+### 2–3. The drawing engines from `gen_art.py`: Codex, then Antigravity
 
-`--check` runs a real one-picture test (up to 90 s, kept for 12 h in `WORK/art/probe.json`) when Codex is installed and
-signed in with ChatGPT. A login alone proves nothing. When it says YES:
+Outside Codex and Antigravity, when the user allowed them (`answers.engines`) and they are signed in:
 
 ```bash
-python3 SKILL/scripts/gen_art.py WORK/art/jobs.json --work WORK     # --timeout 240 --parallel 3 are the defaults
+python3 SKILL/scripts/gen_art.py WORK/art/jobs.json --work WORK    # --engine codex|agy to force one; --timeout 240
 ```
 
-- One `codex exec --enable image_generation` per job, stdin closed, one retry. Up to 3 at a time: a few minutes in all.
-- It finds the image in the job's temp folder, or in the `generated_images` session folder its log names. It never
-  guesses. Logs go to `WORK/art/logs/<key>.attempt<N>.log`.
-- Each picture made lands in `WORK/art/<key>.png` and the manifest (`codex-cli`). A `timeout` usually means the image
-  cap or a slow queue; usage or rate-limit messages mean the quota is spent. Stop and go down the ladder; don't loop.
-- Each image costs roughly 3–5× a normal turn, and Plus has a daily image cap. The kickoff asks before any of this.
+- **Codex CLI:** one `codex exec --enable image_generation` per job, stdin closed, up to 3 at a time.
+- **Antigravity CLI:** one `agy -p … --print-timeout` per job, up to 2 at a time (about 40 s a picture). Its agent
+  draws with its built-in `generate_image` tool, on the user's own Antigravity sign-in and quota (`agy usage`).
+- Both get the house prompt in `<prompt>` tags with "give the tool this word for word", and save `KEY.png` into the
+  job's own temp folder. Codex can also be found in the `generated_images` session folder its log names; it never
+  guesses. Logs go to `WORK/art/logs/<key>.<engine>.attempt<N>.log`.
+- **Fallback per picture:** a job that fails on the first engine goes to the next one at once. An engine that fails
+  twice (no sign-in, quota spent, no network) is dropped for the rest of the run. With one engine, a job gets one
+  retry. It prints one line per picture ("proj-2 ✓ Codex 38 s", "topic-1 ✗ Codex timeout → ✓ Antigravity 41 s").
+- Each picture made lands in `WORK/art/<key>.png` and the manifest (`codex-cli` or `antigravity-cli`). A key no engine
+  could make prints `FAILED: KEY`: take it down the ladder; don't loop.
+- Each picture costs roughly 3–5× a normal turn and spends the user's plan allowance. The kickoff asks before any of this.
 
-### 3. Another CLI that draws
-
-**Antigravity CLI** (`agy` on the PATH; tested: about 40 s a picture, 1024×1024). Its agent has a built-in
-`generate_image` tool, so any agent can ask it for a picture. For each job, from `WORK/art/incoming/`:
-`agy -p "Use your image generation tool to make one square picture: PROMPT Save it as WORK/art/incoming/KEY.png and print its path." --print-timeout 300s`,
-then `--record KEY --file WORK/art/incoming/KEY.png --method antigravity-cli --from N`. It uses the user's own
-Antigravity sign-in and quota; if it fails, go down the ladder.
+### 3b. Gemini CLI
 
 **Gemini CLI with the nanobanana extension** (`gemini` on the PATH and a `~/.gemini/extensions/*nanobanana*` folder).
 `--check` can't test it offline, so treat it as "if it works": for each prompt,
@@ -92,7 +114,7 @@ Antigravity sign-in and quota; if it fails, go down the ladder.
 
 ### 4. Offer to set up Codex
 
-When rungs 1–3 can't draw, ask the user once (the kickoff may have asked already; `answers.art_setup`):
+When rungs 1–3 can't draw and the user didn't turn the engines down, ask the user once (the kickoff may have asked already; `answers.art_setup`):
 
 > Do you have ChatGPT Plus or higher? I can set up Codex to draw your pictures: install it with
 > `npm i -g @openai/codex`, then you sign in with `codex login`.
@@ -100,7 +122,7 @@ When rungs 1–3 can't draw, ask the user once (the kickoff may have asked alrea
 Record the answer with `next.py`. On yes, run the install yourself; the user signs in in their own terminal. Never sign
 in for them and never touch their credentials. Then run `--check` again: rung 2 tests it. On no, go down.
 
-### 5. A stock photo + the house gradient map
+### 5. A stock photo in the house look
 
 Only when the user said yes to online search (`answers.stock` is true).
 
@@ -116,16 +138,16 @@ Only when the user said yes to online search (`answers.stock` is true).
   medium size (under 4 MB).
 
 ```bash
-python3 SKILL/scripts/gen_art.py --work WORK --stylize KEY --file PHOTO --palette ember \
+python3 SKILL/scripts/gen_art.py --work WORK --stylize KEY --file PHOTO \
   --source URL --license "CC BY 4.0" --author "NAME" --query "paper boat" --from N
 ```
 
 It checks the licence (and the author for CC BY), leak-scans the search words, and writes `WORK/art/KEY.svg`: a square
 1024×1024 SVG with the photo embedded as base64 (resized to 1024 px JPEG when `sips` exists) under a filter that gives
-it the house look (long-exposure ghost trails, soft glow, deeper darks, film grain, a dark vignette) and maps dark →
-light onto the palette's stops (`--palette` takes a house name or 2–6 hex stops, dark
-to light). The manifest keeps `source`, `license`, `author` and `query`; `build.py` puts CC BY credits in the share
-text. Tell the user which pictures are stock photos.
+it the house look (long-exposure ghost trails, soft glow, deeper darks, film grain, a dark vignette) in greys. The
+deck maps it onto the card's palette like every other picture, so its colours are mapped once. The manifest keeps
+`source`, `license`, `author` and `query`; `build.py` puts CC BY credits in the share text. Tell the user which
+pictures are stock photos.
 
 ### 6. Draw it yourself (SVG)
 
@@ -170,7 +192,7 @@ python3 SKILL/scripts/gen_art.py WORK/art/jobs.json --prompts --work WORK   # [{
 
 > Image brief: {brief}, rendered as a dreamlike, ethereal photograph: the subject partly dissolves into soft blurred gradient light, long-exposure ghosting trails, heavy film grain, glowing edges, abstract and moody, single subject centred and clearly recognisable, plain dark background, high contrast between subject and background. No text, no letters, no logos, no numbers anywhere.
 
-The Codex CLI run (rung 2) wraps it in a preamble that tells that Codex to save `<key>.png` in its folder. Don't add
+The engine runs (rungs 2–3) wrap it, unchanged, in `<prompt>` tags with one line that says where to save `<key>.png`. Don't add
 glossy, 3D, chrome or holographic styles; the cards moved away from them.
 
 ## Writing briefs
