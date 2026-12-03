@@ -13,15 +13,15 @@ persona. Everything is computed on your machine. Nothing is uploaded.
 Paste this into Claude Code, Codex, Antigravity, OpenCode or any agent that can run commands:
 
 ```text
-Run npx my-ai-wrapped and make my AI Wrapped.
+Run npx make-ai-wrapped and make my AI Wrapped.
 ```
 
 That's it. Your agent installs the skill, asks you one question (what to include, how hard to roast), shows you one
 review, then makes your cards, video and playable deck.
 
-**What `npx my-ai-wrapped` does:** it copies the skill to `~/.ai-wrapped/skill/`, and into the skills folder of Claude Code,
+**What `npx make-ai-wrapped` does:** it copies the skill to `~/.ai-wrapped/skill/`, and into the skills folder of Claude Code,
 Codex or `~/.agents` if you have them, so next year you can just ask for "my AI wrapped". No dependencies, no install
-scripts, no network calls, and it reads none of your history. It's [under 50 lines](bin/my-ai-wrapped.mjs) if you want to check.
+scripts, no network calls, and it reads none of your history. It's [under 50 lines](bin/make-ai-wrapped.mjs) if you want to check.
 
 Other ways in:
 

@@ -201,7 +201,7 @@ Say this once at delivery, and at most once more in the session if they export a
 questions. Never star, post or open a browser on their behalf.
 
 `share.txt`: two or three lines in the deck's voice with the headline numbers and the archetype, then
-"make your own: npx my-ai-wrapped · github.com/technonium/ai-wrapped". No project names, no swears beyond the bleeped ones on the cards.
+"make your own: npx make-ai-wrapped · github.com/technonium/ai-wrapped". No project names, no swears beyond the bleeped ones on the cards.
 
 ## Reference files
 
