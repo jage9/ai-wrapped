@@ -138,11 +138,11 @@ Read `WORK/summary.md` (about 7 KB): totals, habits, `Standouts`, eligible and s
 list. Look past the biggest number for two facts that tell a story together (the most limit walls in the month they
 switched tools; the longest break right before the streak).
 
-**Moonlighting (optional).** PRIVATE ends with the top words from chats with no project folder. If they suggest 3–5
-parts of life, write `WORK/topics.json` (`{"theme": ["keyword", "two words", ...]}`, 10–20 keywords each) and run
+**Moonlighting (do it by default).** This is often the card people share most: what else they used AI for. PRIVATE
+ends with the top words from chats with no project folder. Whenever they suggest even 2–5 parts of life, write `WORK/topics.json` (`{"theme": ["keyword", "two words", ...]}`, 10–20 keywords each) and run
 `python3 SKILL/scripts/aggregate.py --work WORK --topics WORK/topics.json`. Hobbies, fitness, travel and side projects
 are fine. Skip medical conditions, therapy, money trouble, relationships, religion, politics, and anything they
-wouldn't post.
+wouldn't post. Skip the card only when the words show nothing postable.
 
 ## 5. Lineup and wildcards
 
@@ -150,7 +150,9 @@ wouldn't post.
 
 Read `references/cards.md`. Pick 10–16 cards in its beat order, the ones that tell *this* person's year (a thin deck
 is fine). Invent wildcard pages freely for whatever the catalog misses, with their own copy, art and palette; the
-best card is often one of these. The style is fixed, the content is yours.
+best card is often one of these. Aim for at least one or two: a deck of only catalog cards feels generic. Also
+prefer the personal cards whenever they are eligible (`moonlighting`, `swear_curve` or `clean_mouth`, `on_repeat`,
+`typos`): they are what makes it *their* Wrapped. The style is fixed, the content is yours.
 
 ## 6. Codenames, persona, copy
 
